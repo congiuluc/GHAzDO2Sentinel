@@ -61,9 +61,23 @@ azd env set SENTINEL_WORKSPACE_RESOURCE_GROUP &lt;workspace-resource-group&gt;
 azd env set SENTINEL_WORKSPACE_NAME &lt;workspace-name&gt;
 azd env set SENTINEL_WORKSPACE_REGION &lt;workspace-region&gt;
 azd env set ENABLE_ANALYTICS_RULE true</code></pre>
+            <p>Verify the workspace target before provisioning and use its returned location for <code>SENTINEL_WORKSPACE_REGION</code>:</p>
+            <pre><code>az monitor log-analytics workspace show `
+  --subscription &lt;workspace-subscription-id&gt; `
+  --resource-group &lt;workspace-resource-group&gt; `
+  --workspace-name &lt;workspace-name&gt; `
+  --query "{id:id,location:location}" --output json</code></pre>
+            <div class="note"><strong>Existing workspace required:</strong> Confirm Microsoft Sentinel is enabled on the selected workspace in the Azure portal. The template does not create the workspace or its resource group, or enable Sentinel. A <code>ResourceGroupNotFound</code> error can refer to this workspace group rather than the application group.</div>
+            <p>For an environment previously used for provisioning, inspect cached Bicep parameters with <code>azd env config get infra.parameters</code>. Correct stale <code>workspaceSubscriptionId</code>, <code>workspaceResourceGroup</code>, <code>workspaceName</code>, and <code>workspaceRegion</code> values using <code>azd env config set infra.parameters.&lt;parameter&gt; &lt;value&gt;</code>, as well as the corresponding environment variables. Use <code>--environment &lt;environment-name&gt;</code> to target a specific environment. Check an empty-package error independently with <code>azd package function --no-prompt</code>; if packaging succeeds, correct the provisioning target rather than changing the publish path.</p>
             <p>Set <code>ENABLE_ANALYTICS_RULE</code> explicitly to <code>true</code> or <code>false</code>. After reviewing the target and deployment, an authorized operator can provision the infrastructure and deploy the Function:</p>
             <pre><code>azd up</code></pre>
             <p>The Bicep entry point orchestrates identity, storage, monitoring, Service Bus, Function, and Key Vault modules. A separate cross-resource-group module configures the existing workspace. The deploying identity needs the necessary access in both subscriptions when they differ.</p>
+          </section>
+          <section class="content-section" id="private-data">
+            <h2>Dedicated private storage and Key Vault</h2>
+            <p>Set <code>azd env set PRIVATE_DATA_NETWORK_ENABLED true</code> to create a dedicated VNet, separate Flex integration and private-endpoint subnets, and four private endpoints/DNS zones for Storage Blob, Queue, Table, and Key Vault. Register <code>Microsoft.App</code> first. Review <code>azd provision --preview</code> before deployment; private endpoints and DNS add usage charges.</p>
+            <div class="note"><strong>Hybrid connectivity:</strong> Storage and Key Vault stay private, but Service Bus Standard, Azure Monitor, and Function/SCM endpoints remain public. azd uses authenticated SCM publishing; the deployment service writes to private storage using VNet integration and managed identity. This does not require a VPN or deployment VM. Direct storage/Key Vault operations still need private connectivity.</div>
+            <p>The existing hub-spoke <code>privateNetwork</code> object takes precedence over this opt-in mode. Disabling a private mode does not delete its endpoints or DNS resources.</p>
           </section>
           <nav class="pager" aria-label="Page navigation"><a class="prev" href="architecture.html"><small>Previous</small><strong>&larr; Architecture</strong></a><a class="next" href="service-hooks.html"><small>Next</small><strong>Service hooks &rarr;</strong></a></nav>
       </div>

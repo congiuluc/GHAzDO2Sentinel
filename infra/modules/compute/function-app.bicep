@@ -15,6 +15,7 @@ param dcrImmutableId string
 param maximumInstanceCount int
 param instanceMemoryMB int
 param integrationSubnetId string = ''
+param publicNetworkAccessEnabled bool = empty(integrationSubnetId)
 
 resource applicationInsights 'Microsoft.Insights/components@2020-02-02' existing = {
   name: applicationInsightsName
@@ -24,6 +25,9 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   name: name
   location: location
   kind: 'functionapp,linux'
+  tags: {
+    'azd-service-name': 'function'
+  }
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
@@ -33,7 +37,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   properties: {
     serverFarmId: planResourceId
     httpsOnly: true
-    publicNetworkAccess: empty(integrationSubnetId) ? 'Enabled' : 'Disabled'
+    publicNetworkAccess: publicNetworkAccessEnabled ? 'Enabled' : 'Disabled'
     virtualNetworkSubnetId: empty(integrationSubnetId) ? null : integrationSubnetId
     siteConfig: {
       minTlsVersion: '1.2'
@@ -55,7 +59,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       }
       runtime: {
         name: 'dotnet-isolated'
-        version: '10'
+        version: '10.0'
       }
     }
   }

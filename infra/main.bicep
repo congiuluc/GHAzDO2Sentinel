@@ -63,7 +63,15 @@ param privateNetwork {
   allowPublicServiceBusAccess: bool?
 }?
 
+@description('Create dedicated private connectivity for storage and Key Vault only. Service Bus, Monitor and Function ingress remain public. Existing hub-spoke settings take precedence.')
+param privateDataNetwork bool = false
+
+@description('Enable Service Bus SAS authentication. Disable when organizational policy requires Microsoft Entra service-connection authentication.')
+param serviceBusSasEnabled bool = true
+
 var privateNetworkingEnabled = privateNetwork != null
+var dedicatedPrivateDataNetworkEnabled = privateDataNetwork && !privateNetworkingEnabled
+var privateDataNetworkingEnabled = privateNetworkingEnabled || privateDataNetwork
 var suffix = toLower(uniqueString(subscription().subscriptionId, resourceGroup().id, environmentName))
 var storageAccountName = 'st${take(suffix, 20)}'
 var functionAppName = 'func-${take(suffix, 18)}'
@@ -81,17 +89,25 @@ var storageRoleDefinitionIds = [
   '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3' // Storage Table Data Contributor
 ]
 var serviceBusDataReceiverRoleId = '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0'
-var dataPrivateEndpointDefinitions = [
+var privateDataEndpointDefinitions = [
   { key: 'storage-blob', target: 'storage', groupId: 'blob', dnsZone: 'blob' }
   { key: 'storage-queue', target: 'storage', groupId: 'queue', dnsZone: 'queue' }
   { key: 'storage-table', target: 'storage', groupId: 'table', dnsZone: 'table' }
-  { key: 'servicebus', target: 'serviceBus', groupId: 'namespace', dnsZone: 'serviceBus' }
   { key: 'keyvault', target: 'keyVault', groupId: 'vault', dnsZone: 'keyVault' }
 ]
+var dataPrivateEndpointDefinitions = concat(privateDataEndpointDefinitions, [
+  { key: 'servicebus', target: 'serviceBus', groupId: 'namespace', dnsZone: 'serviceBus' }
+])
 var privateEndpointTargets = {
   storage: storage.outputs.resourceId
   serviceBus: serviceBusNamespace.outputs.resourceId
   keyVault: keyVault.outputs.resourceId
+}
+var privateDataDnsZoneNames = {
+  blob: 'privatelink.blob.${environment().suffixes.storage}'
+  queue: 'privatelink.queue.${environment().suffixes.storage}'
+  table: 'privatelink.table.${environment().suffixes.storage}'
+  keyVault: 'privatelink.vaultcore.azure.net'
 }
 var monitorPrivateLinkScopeSegments = split(privateNetwork.?monitorPrivateLinkScopeResourceId ?? '', '/')
 var monitorPrivateLinkScopeSubscriptionId = privateNetworkingEnabled ? monitorPrivateLinkScopeSegments[2] : subscription().subscriptionId
@@ -116,7 +132,7 @@ module storage './modules/storage/storage-account.bicep' = {
     name: storageAccountName
     location: location
     deploymentContainerName: deploymentContainerName
-    privateNetworkingEnabled: privateNetworkingEnabled
+    privateNetworkingEnabled: privateDataNetworkingEnabled
   }
 }
 
@@ -151,6 +167,7 @@ module serviceBusNamespace './modules/messaging/service-bus-namespace.bicep' = {
     location: location
     privateNetworkingEnabled: privateNetworkingEnabled
     allowPublicAccess: !privateNetworkingEnabled || (privateNetwork.?allowPublicServiceBusAccess ?? false)
+    enableSasAuthentication: serviceBusSasEnabled
   }
 }
 
@@ -188,7 +205,8 @@ module keyVault './modules/security/key-vault.bicep' = {
   params: {
     name: keyVaultName
     location: location
-    privateNetworkingEnabled: privateNetworkingEnabled
+    privateNetworkingEnabled: privateDataNetworkingEnabled
+    enablePurgeProtection: privateNetworkingEnabled
   }
 }
 
@@ -219,7 +237,10 @@ module functionApp './modules/compute/function-app.bicep' = {
     dcrImmutableId: workspace.outputs.dcrImmutableId
     maximumInstanceCount: maximumInstanceCount
     instanceMemoryMB: instanceMemoryMB
-    integrationSubnetId: privateNetwork.?functionIntegrationSubnetId ?? ''
+    integrationSubnetId: privateNetworkingEnabled
+      ? privateNetwork!.functionIntegrationSubnetId
+      : (dedicatedPrivateDataNetworkEnabled ? privateDataVnet!.outputs.integrationSubnetId : '')
+    publicNetworkAccessEnabled: !privateNetworkingEnabled
   }
   dependsOn: [
     storageRoleAssignments
@@ -227,6 +248,7 @@ module functionApp './modules/compute/function-app.bicep' = {
     dataPrivateEndpoints
     dcePrivateLink
     appInsightsPrivateLink
+    dedicatedDataPrivateEndpoints
   ]
 }
 
@@ -245,7 +267,36 @@ module workspace './workspace.bicep' = {
   }
 }
 
-// Optional private networking (existing hub & spoke)
+// Optional private networking
+
+module privateDataVnet './modules/networking/virtual-network.bicep' = if (dedicatedPrivateDataNetworkEnabled) {
+  name: 'ghas-private-data-vnet-${suffix}'
+  params: {
+    name: 'vnet-${take(suffix, 18)}'
+    location: location
+  }
+}
+
+module privateDataDnsZones './modules/networking/private-dns-zone.bicep' = [for endpoint in privateDataEndpointDefinitions: if (dedicatedPrivateDataNetworkEnabled) {
+  name: 'ghas-private-data-dns-${endpoint.dnsZone}-${suffix}'
+  params: {
+    name: privateDataDnsZoneNames[endpoint.dnsZone]
+    virtualNetworkId: privateDataVnet!.outputs.resourceId
+    linkName: 'ghas-${suffix}'
+  }
+}]
+
+module dedicatedDataPrivateEndpoints './modules/networking/private-endpoint.bicep' = [for (endpoint, index) in privateDataEndpointDefinitions: if (dedicatedPrivateDataNetworkEnabled) {
+  name: 'ghas-private-data-pe-${endpoint.key}-${suffix}'
+  params: {
+    name: 'pe-${endpoint.key}-${suffix}'
+    location: location
+    subnetId: privateDataVnet!.outputs.privateEndpointSubnetId
+    privateLinkServiceId: privateEndpointTargets[endpoint.target]
+    groupId: endpoint.groupId
+    privateDnsZoneId: privateDataDnsZones[index]!.outputs.resourceId
+  }
+}]
 
 module dataPrivateEndpoints './modules/networking/private-endpoint.bicep' = [for endpoint in dataPrivateEndpointDefinitions: if (privateNetworkingEnabled) {
   name: 'ghas-pe-${endpoint.key}-${suffix}'

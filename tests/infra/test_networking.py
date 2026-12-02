@@ -18,7 +18,7 @@ def policy(value, parameters, variables=None, index=None):
     """Evaluate only the ARM expression subset used by networking policies."""
     if not isinstance(value, str) or not value.startswith("["):
         return value
-    expression = re.sub(r"\b(if|not|or)\(", r"arm_\1(", value[1:-1])
+    expression = re.sub(r"\b(if|not|or|and)\(", r"arm_\1(", value[1:-1])
 
     def visit(node):
         if isinstance(node, ast.Constant):
@@ -40,9 +40,13 @@ def policy(value, parameters, variables=None, index=None):
                 "equals": lambda a, b: a == b,
                 "arm_not": lambda a: not a,
                 "arm_or": lambda a, b: a or b,
+                "arm_and": lambda a, b: a and b,
                 "empty": lambda a: a is None or len(a) == 0,
                 "tryGet": lambda obj, key: None if obj is None else obj.get(key),
                 "coalesce": lambda *args: next(a for a in args if a is not None),
+                "concat": lambda *arrays: [item for array in arrays for item in array],
+                "createArray": lambda *items: list(items),
+                "createObject": lambda *pairs: dict(zip(pairs[::2], pairs[1::2], strict=True)),
                 "split": lambda text, separator: text.split(separator),
                 "subscription": lambda: {"subscriptionId": "app-subscription"},
                 "resourceGroup": lambda: {"name": "app-resource-group"},
@@ -73,16 +77,23 @@ class PrivateNetworkingTests(unittest.TestCase):
             cls.template = json.loads(template.read_text(encoding="utf-8-sig"))
             cls.private = json.loads(parameters.read_text(encoding="utf-8-sig"))["parameters"]["privateNetwork"]["value"]
         cls.modules = cls.template["resources"]
+        variables = cls.template["variables"]
+        variables["dataPrivateEndpointDefinitions"] = policy(
+            variables["dataPrivateEndpointDefinitions"], {}, variables)
         cls.network_modules = [
             "dataPrivateEndpoints", "functionPrivateEndpoint", "dcePrivateLink", "appInsightsPrivateLink",
+            "privateDataVnet", "privateDataDnsZones", "dedicatedDataPrivateEndpoints",
         ]
 
-    def root_policy(self, expression, configuration):
-        return policy(expression, {"privateNetwork": configuration}, self.template["variables"])
+    def root_policy(self, expression, configuration, private_data=False):
+        parameters = {"privateNetwork": configuration, "privateDataNetwork": private_data}
+        return policy(expression, parameters, self.template["variables"])
 
-    def module_parameter(self, module, name, configuration):
-        expression = self.modules[module]["properties"]["parameters"][name]["value"]
-        return self.root_policy(expression, configuration)
+    def module_parameter(self, module, name, configuration, private_data=False):
+        argument = self.modules[module]["properties"]["parameters"][name]
+        if isinstance(argument, dict):
+            return self.root_policy(argument["value"], configuration, private_data)
+        return self.root_policy(argument, configuration, private_data)["value"]
 
     def deployments(self, template):
         resources = template["resources"]
@@ -156,7 +167,11 @@ class PrivateNetworkingTests(unittest.TestCase):
         properties = self.resource("functionApp", "Microsoft.Web/sites")["properties"]
         for configuration, access in [(None, "Enabled"), (self.private, "Disabled")]:
             subnet = self.module_parameter("functionApp", "integrationSubnetId", configuration)
-            parameters = {"integrationSubnetId": subnet}
+            parameters = {
+                "integrationSubnetId": subnet,
+                "publicNetworkAccessEnabled": self.module_parameter(
+                    "functionApp", "publicNetworkAccessEnabled", configuration),
+            }
             self.assertEqual(policy(properties["publicNetworkAccess"], parameters), access)
             self.assertEqual(policy(properties["virtualNetworkSubnetId"], parameters), subnet or None)
         self.assertEqual(subnet, self.private["functionIntegrationSubnetId"])
@@ -164,6 +179,41 @@ class PrivateNetworkingTests(unittest.TestCase):
         for module in ["dataPrivateEndpoints", "dcePrivateLink", "appInsightsPrivateLink"]:
             self.assertIn(module, dependencies)
         self.assertNotIn("functionPrivateEndpoint", dependencies)
+
+    def test_dedicated_private_data_mode_keeps_storage_private_and_public_deployment(self):
+        for module in ["storage", "keyVault"]:
+            enabled = self.module_parameter(module, "privateNetworkingEnabled", None, True)
+            self.assertTrue(enabled)
+            resource_type = ("Microsoft.Storage/storageAccounts" if module == "storage"
+                             else "Microsoft.KeyVault/vaults")
+            access = self.resource(module, resource_type)["properties"]["publicNetworkAccess"]
+            self.assertEqual(policy(access, {"privateNetworkingEnabled": enabled}), "Disabled")
+        self.assertFalse(self.module_parameter("keyVault", "enablePurgeProtection", None, True))
+        self.assertTrue(self.module_parameter("functionApp", "publicNetworkAccessEnabled", None, True))
+        subnet = self.modules["functionApp"]["properties"]["parameters"]["integrationSubnetId"]
+        self.assertIn("privateDataVnet", subnet)
+        self.assertIn("dedicatedDataPrivateEndpoints", self.modules["functionApp"]["dependsOn"])
+        for module in ["serviceBusNamespace", "monitoring", "workspace"]:
+            self.assertFalse(self.module_parameter(module, "privateNetworkingEnabled", None, True))
+        self.assertTrue(self.module_parameter("serviceBusNamespace", "allowPublicAccess", None, True))
+        for module in ["functionPrivateEndpoint", "dataPrivateEndpoints", "dcePrivateLink", "appInsightsPrivateLink"]:
+            self.assertFalse(self.root_policy(self.modules[module]["condition"], None, True))
+
+    def test_dedicated_network_is_separate_and_existing_hub_settings_take_precedence(self):
+        dedicated = ["privateDataVnet", "privateDataDnsZones", "dedicatedDataPrivateEndpoints"]
+        for module in dedicated:
+            self.assertTrue(self.root_policy(self.modules[module]["condition"], None, True))
+            self.assertFalse(self.root_policy(self.modules[module]["condition"], self.private, True))
+        endpoints = self.template["variables"]["privateDataEndpointDefinitions"]
+        self.assertEqual({endpoint["groupId"] for endpoint in endpoints}, {"blob", "queue", "table", "vault"})
+        vnet = self.resource("privateDataVnet", "Microsoft.Network/virtualNetworks")
+        subnets = vnet["properties"]["subnets"]
+        self.assertEqual(subnets[0]["properties"]["delegations"][0]["properties"]["serviceName"],
+                         "Microsoft.App/environments")
+        self.assertNotIn("delegations", subnets[1]["properties"])
+        self.assertNotEqual(subnets[0]["properties"]["addressPrefix"], subnets[1]["properties"]["addressPrefix"])
+        link = self.resource("privateDataDnsZones", "Microsoft.Network/privateDnsZones/virtualNetworkLinks")
+        self.assertFalse(link["properties"]["registrationEnabled"])
 
     def test_six_private_endpoints_use_existing_subnet_and_dns_zones(self):
         expected = {

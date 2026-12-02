@@ -4,6 +4,7 @@ param name string
 param location string
 param privateNetworkingEnabled bool = false
 param allowPublicAccess bool = true
+param enableSasAuthentication bool = true
 
 resource serviceBus 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
   name: name
@@ -15,7 +16,7 @@ resource serviceBus 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
   }
   properties: {
     minimumTlsVersion: '1.2'
-    disableLocalAuth: false
+    disableLocalAuth: !enableSasAuthentication
     publicNetworkAccess: allowPublicAccess ? 'Enabled' : 'Disabled'
   }
 }

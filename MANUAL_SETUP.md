@@ -760,6 +760,12 @@ Crea **tre sottoscrizioni** per ciascun progetto, una per ogni evento Advanced S
 | Advanced security alert state changed | `ms.vss-alerts.alert-state-changed-event` |
 | Advanced security alert updated | `ms.vss-alerts.alert-updated-event` |
 
+Per le notifiche compatte senza `repositoryUrl` e `gitRef`, la Function ricostruisce l'URL del repository da `organizationName`, `teamProjectName` e `repositoryName`, e ricava il riferimento Git da `branchName`. I campi assenti, come titolo o informazioni sul tool, rimangono vuoti: la Function non li recupera separatamente.
+
+La Function elabora fino a 100 messaggi Service Bus per invocazione; ogni messaggio può contenere un evento o un array JSON non vuoto di eventi. Un messaggio non valido viene ritentato senza bloccare gli altri; se un elemento dell'array non è valido, nessun elemento di quel messaggio viene inviato. Se l'invio di una parte dell'array fallisce, l'intero messaggio viene ritentato e gli elementi già ricevuti possono essere duplicati. I lock dei batch non vengono rinnovati automaticamente: l'elaborazione deve terminare entro la durata del lock della coda.
+
+Microsoft annuncia anche un evento per l'aggiornamento della validità dei secret, ma il suo ID e il payload del service hook non sono stati verificati. Non è ancora configurato dallo script né supportato come aggiornamento di validità.
+
 ### 13.1 Facoltativo: service connection invece della SAS
 
 Se non vuoi usare una chiave SAS:
@@ -844,7 +850,7 @@ Ripeti lo script per ogni progetto Azure DevOps.
 
 ### 14.1 Test HTTP: invio di un messaggio simulando il service hook
 
-Puoi verificare la catena Service Bus > Function > Sentinel senza generare un alert reale. Invia alla coda, tramite l'API REST di Service Bus, lo stesso payload JSON che spedirebbe il service hook. Il record di test contiene dati fittizi: puoi riconoscerlo dal titolo `TEST - ...`.
+Puoi verificare la catena Service Bus > Function > Sentinel senza generare un alert reale. Invia alla coda, tramite l'API REST di Service Bus, lo stesso payload JSON che spedirebbe il service hook. I record di test contengono dati fittizi: puoi riconoscerli dal prefisso `manual-test-` nell'`EventId`.
 
 Richiede le variabili `$rg`, `$sb` e `$queue` delle sezioni precedenti. Per l'autenticazione hai due possibilità:
 
@@ -905,11 +911,11 @@ Dopo alcuni minuti controlla il risultato:
 
 ```kusto
 GHASAlerts_CL
-| where Title startswith "TEST - "
+| where EventId startswith "manual-test-"
 | project TimeGenerated, EventId, EventAction, AlertId, Severity, State, RepositoryName
 ```
 
-Se il messaggio finisce in dead-letter, consulta la tabella **Problemi comuni** qui sopra. A test concluso, i record fittizi restano nella tabella fino alla scadenza della retention; filtrali con `Title !startswith "TEST - "` nelle query, se necessario.
+Se il messaggio finisce in dead-letter, consulta la tabella **Problemi comuni** qui sopra. A test concluso, i record fittizi restano nella tabella fino alla scadenza della retention; filtrali con `EventId !startswith "manual-test-"` nelle query, se necessario.
 
 > In modalità privata (§15) la chiamata deve partire da una rete che raggiunge l'endpoint privato di Service Bus, a meno che non sia attivo `allowPublicServiceBusAccess`.
 

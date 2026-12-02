@@ -16,6 +16,8 @@ The workspace is intentionally parameterized. No Azure resource or Azure DevOps 
 
 Queue messages are processed at least once. The DCR ingestion API doesn't guarantee exactly-once writes; consumers should deduplicate using `EventId`. The workbook presents the latest event by repository, alert, and branch.
 
+The Function receives up to 100 Service Bus messages per invocation. Each message can contain one event or a non-empty JSON array of events. Invalid messages are retried independently; if any array element is invalid, none of that message's events are uploaded. An ingestion failure retries the affected message, including any array elements already accepted in another upload chunk. Unsettled messages are retried after unexpected failures, so duplicates remain possible. Service Bus does not automatically renew locks for batched triggers; keep processing within the queue's lock duration (five minutes in the supplied Bicep). A custom-producer array example is included in `tests/http/send-test-alert.http`; it is not an Azure DevOps service-hook example.
+
 `infra/main.bicep` orchestrates single-component modules in `infra/modules/`. `infra/workspace.bicep` orchestrates the Sentinel components in the existing workspace subscription and resource group. Entry-point parameters, outputs, and resource names are preserved.
 
 | Folder | Modules |
@@ -26,7 +28,7 @@ Queue messages are processed at least once. The DCR ingestion API doesn't guaran
 | `compute/` | `flex-consumption-plan`, `function-app` (with app settings) |
 | `monitoring/` | `application-insights` |
 | `security/` | `key-vault` |
-| `networking/` | `private-endpoint` (with DNS zone group), `monitor-private-link-scoped-resource` |
+| `networking/` | `virtual-network`, `private-dns-zone` (with VNet link), `private-endpoint` (with DNS zone group), `monitor-private-link-scoped-resource` |
 | `sentinel/` | `custom-table`, `data-collection-endpoint`, `data-collection-rule`, `data-collection-rule-role-assignment`, `analytics-rule`, `workbook` |
 
 ## Prerequisites
@@ -59,11 +61,52 @@ azd env set ENABLE_ANALYTICS_RULE true
 
 Set this value explicitly to `true` or `false` before provisioning; `true` creates the scheduled secret-alert rule.
 
+Verify the existing workspace before provisioning:
+
+```powershell
+az monitor log-analytics workspace show `
+  --subscription <workspace-subscription-id> `
+  --resource-group <workspace-resource-group> `
+  --workspace-name <workspace-name> `
+  --query "{id:id,location:location}" --output json
+```
+
+Use the returned location for `SENTINEL_WORKSPACE_REGION` and confirm Microsoft Sentinel is enabled on this workspace in the Azure portal. The template does not create the workspace or its resource group, or enable Sentinel.
+
 `azd up` provisions the Bicep resources and deploys the Function. Provisioning includes a queue-scoped `sendOnly` SAS rule for service-hook SAS mode and a Key Vault with RBAC enabled. The Function uses managed identity for host storage, Service Bus receive, and DCR publishing. Its Application Insights component writes to the selected Sentinel workspace.
+
+The Function carries the `azd-service-name: function` tag so azd can discover its deployment target. The optional analytics rule is deployed after the custom table it queries.
 
 To create and configure every resource manually through the Azure portal, Microsoft Sentinel, and Azure DevOps UI instead, follow [MANUAL_SETUP.md](MANUAL_SETUP.md) (Italian).
 
 The deployment uses a cross-resource-group module for the existing workspace. The deploying identity must have the needed access in both subscriptions if the workspace is in a different subscription. Keep the Function app region and workspace/DCR region aligned where required by Azure Monitor.
+
+### Troubleshoot provisioning and packaging
+
+If provisioning reports `ResourceGroupNotFound`, check whether the missing group is the application group (`AZURE_RESOURCE_GROUP`) or the existing workspace group (`SENTINEL_WORKSPACE_RESOURCE_GROUP`). Creating an empty workspace resource group is not sufficient: the selected Sentinel-enabled workspace must already exist there.
+
+Flex Consumption's runtime configuration uses `dotnet-isolated` version `10.0` (not the display version `10`).
+
+Previously prompted Bicep parameter values can be stored separately from environment variables. Inspect them with `azd env config get infra.parameters`; correct stale `workspaceSubscriptionId`, `workspaceResourceGroup`, `workspaceName`, and `workspaceRegion` values with `azd env config set infra.parameters.<parameter> <value>`, as well as the corresponding `SENTINEL_WORKSPACE_*` variables above. Use `--environment <environment-name>` to target a specific environment.
+
+Check a reported empty Function package independently with `azd package function --no-prompt`. If it succeeds, fix the provisioning target rather than changing the project or publish output path. If it fails, run `dotnet publish .\src\Ghas.Sentinel.Function\Ghas_Sentinel_Function.csproj --configuration Release` to expose build errors before retrying.
+
+## Optional dedicated private storage and Key Vault
+
+To keep storage and Key Vault private without an existing landing zone or a Service Bus Premium upgrade, enable the opt-in dedicated data network:
+
+```powershell
+azd env set PRIVATE_DATA_NETWORK_ENABLED true
+azd provision --preview
+# Only after reviewing and approving the preview:
+azd up
+```
+
+This mode creates a `10.74.0.0/24` VNet in the application region, a `/27` subnet delegated to `Microsoft.App/environments` for Flex Consumption, a separate `/27` private-endpoint subnet, and four private endpoints with DNS zones/VNet links for Storage Blob, Queue, Table, and Key Vault. Register `Microsoft.App` in the application subscription before provisioning. Storage and Key Vault public access remain disabled; storage shared keys remain disabled. This mode does not change the existing Key Vault purge-protection setting.
+
+**Hybrid boundary:** Service Bus stays Standard with its authenticated public endpoint and SAS support; Monitor ingestion and the Function/SCM endpoints stay public. azd pushes code to the authenticated SCM endpoint, and the deployment service writes to private Blob storage through VNet integration using the managed identity. A VPN or deployment VM is not needed for this mode. Direct storage and Key Vault data operations still require private network connectivity. Four hourly-billed private endpoints, private-link traffic, and private DNS incur additional charges.
+
+The existing hub-spoke `privateNetwork` object takes precedence if both options are supplied; no dedicated VNet is created in that case. Omitting both options preserves the public deployment. Disabling either private mode is not a cleanup mechanism: existing private endpoints and DNS resources are not removed by incremental deployment.
 
 ## Optional private hub & spoke integration
 
@@ -120,6 +163,10 @@ References: [Functions networking](https://learn.microsoft.com/azure/azure-funct
 
 The script creates or recognizes project-scoped subscriptions for alert created, state changed, and updated events. It uses `bypassSerializer` so the Function receives raw JSON.
 
+Microsoft also announces an alert validity-status event, but its event ID and service-hook payload have not been verified. This event is not configured by the script or supported as a validity update until its real payload is available.
+
+The Function also accepts compact notifications without `repositoryUrl` or `gitRef`: it builds the Azure Repos URL from `organizationName`, `teamProjectName`, and `repositoryName`, and maps unqualified `branchName` values to `refs/heads/...`. Explicit URLs and refs take precedence. Fields not included in the notification, such as a title or tool details, remain empty; the Function does not retrieve them separately. The state-change example in `tests/http/send-test-alert.http` uses this compact format.
+
 Set `AZDO_ACCESS_TOKEN` in the current PowerShell process. To use the queue-scoped SAS rule generated by Bicep:
 
 ```powershell
@@ -133,6 +180,8 @@ $env:AZDO_ACCESS_TOKEN = '<pat>'
   -AuthenticationMode Sas `
   -KeyVaultName '<key-vault-name>'
 ```
+
+If organizational policy disables Service Bus SAS authentication, also set `azd env set SERVICEBUS_SAS_ENABLED false` before provisioning and use this service-connection mode. The Function's managed-identity receiver is unaffected. A generated `sendOnly` rule does not make SAS usable while namespace local authentication is disabled.
 
 For an Azure Resource Manager service connection instead (including one configured for workload identity federation), grant its service principal the Azure Service Bus Data Sender role on the namespace or queue, then run:
 
@@ -178,7 +227,7 @@ Authenticate to Azure CLI or another supported `DefaultAzureCredential` source f
 - `RawEvent`, physical locations, and logical locations are excluded by default. Function app settings explicitly keep both privacy switches disabled.
 - The backfill uses an allowlist and omits `truncatedSecret` and `additionalInformationMessage`.
 - A queue-scoped Send SAS rule is used for the SAS service-hook option; the Function receives through managed identity.
-- Failed parsing or ingestion throws so Service Bus retries and eventually dead-letters the message. Inspect queue DLQ metrics and Function traces from the workbook's optional operational panels.
+- Failed parsing or ingestion causes the affected Service Bus message to be retried and eventually dead-lettered; unexpected failures leave unsettled messages for redelivery. Inspect queue DLQ metrics and Function traces from the workbook's optional operational panels.
 - `azure.yaml` and the Bicep files do not deploy until the operator explicitly runs azd commands.
 
 ## GitHub repository security

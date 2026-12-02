@@ -71,6 +71,9 @@ module analyticsRule './modules/sentinel/analytics-rule.bicep' = if (enableAnaly
   params: {
     workspaceName: workspace.name
   }
+  dependsOn: [
+    customTable
+  ]
 }
 
 module workbook './modules/sentinel/workbook.bicep' = {

@@ -22,6 +22,12 @@
     },
     "enableAnalyticsRule": {
       "value": "${ENABLE_ANALYTICS_RULE}"
+    },
+    "privateDataNetwork": {
+      "value": "${PRIVATE_DATA_NETWORK_ENABLED=false}"
+    },
+    "serviceBusSasEnabled": {
+      "value": "${SERVICEBUS_SAS_ENABLED=true}"
     }
   }
 }
