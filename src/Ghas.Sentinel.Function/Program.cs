@@ -1,5 +1,6 @@
 using Azure.Core;
 using Azure.Identity;
+using Azure.Messaging.ServiceBus;
 using Azure.Monitor.Ingestion;
 using Azure.Monitor.OpenTelemetry.Exporter;
 using Microsoft.Azure.Functions.Worker.Builder;
@@ -31,6 +32,29 @@ if (string.IsNullOrWhiteSpace(ingestionEndpoint))
 }
 
 builder.Services.AddSingleton(new LogsIngestionClient(new Uri(ingestionEndpoint), credential));
+builder.Services.AddSingleton(_ =>
+{
+    var serviceBusNamespace = builder.Configuration["ServiceBusConnection:fullyQualifiedNamespace"];
+    if (string.IsNullOrWhiteSpace(serviceBusNamespace))
+    {
+        throw new InvalidOperationException("ServiceBusConnection:fullyQualifiedNamespace configuration is required.");
+    }
+
+    return new ServiceBusClient(serviceBusNamespace, credential, new ServiceBusClientOptions
+    {
+        RetryOptions = new ServiceBusRetryOptions { MaxRetries = 0, TryTimeout = TimeSpan.FromSeconds(10) }
+    });
+});
+builder.Services.AddSingleton(services =>
+{
+    var queueName = builder.Configuration["QueueName"];
+    if (string.IsNullOrWhiteSpace(queueName))
+    {
+        throw new InvalidOperationException("QueueName configuration is required.");
+    }
+
+    return services.GetRequiredService<ServiceBusClient>().CreateSender(queueName);
+});
 builder.Services.AddSingleton(new AlertNormalizerOptions(
     IncludeLocations: bool.TryParse(builder.Configuration["Privacy:IncludeLocations"], out var includeLocations) &&
                       includeLocations,

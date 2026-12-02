@@ -285,6 +285,8 @@ Namespace > **Entities** > **Queues** > **+ Queue**:
 
 Coda `ghas` > **Access control (IAM)** > **+ Add** > **Add role assignment** > **Azure Service Bus Data Receiver** > **Managed identity** > l'identità del passaggio 3 > **Review + assign**.
 
+Ripeti l'assegnazione con **Azure Service Bus Data Sender** sulla stessa coda: la nuova Function HTTP riceve il webhook e accoda l'evento usando questa identità. Il ruolo Receiver continua a servire alla Function di elaborazione.
+
 ### 6.5 Impostazione di diagnostica
 
 1. Namespace > **Monitoring** > **Diagnostic settings** > **+ Add diagnostic setting**.
@@ -311,6 +313,8 @@ az servicebus queue authorization-rule create -g $rg --namespace-name $sb --queu
 $queueId = az servicebus queue show -g $rg --namespace-name $sb -n $queue --query id -o tsv
 az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
   --role 'Azure Service Bus Data Receiver' --scope $queueId --output none
+az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
+  --role 'Azure Service Bus Data Sender' --scope $queueId --output none
 
 $sbId = az servicebus namespace show -g $rg -n $sb --query id -o tsv
 az monitor diagnostic-settings create -n servicebus-to-sentinel --resource $sbId --workspace $wsId `
@@ -490,7 +494,7 @@ Portale > **Create a resource** > **Function App** > **Create** > **Flex Consump
 | Basics | Runtime stack / Version | **.NET** / **10 (isolated worker model)** |
 | Basics | Instance size | **2048 MB** |
 | Storage | Storage account | storage account del passaggio 4 |
-| Networking | Enable public access | **On** (distribuzione pubblica) |
+| Networking | Enable public access | **On**, anche con backend privati: Azure DevOps deve raggiungere il webhook HTTPS autenticato |
 | Monitoring | Enable Application Insights | Sì, seleziona la risorsa del passaggio 5 |
 | Authentication (se presente) | Host storage / Deployment storage | **Managed identity** > identità assegnata dall'utente del passaggio 3 |
 | Authentication (se presente) | Application Insights | **Connection string**/**Secrets**, come nel modello Bicep. Se scegli l'identità gestita, mantieni l'impostazione `APPLICATIONINSIGHTS_AUTHENTICATION_STRING` creata dal wizard e verifica che l'identità abbia **Monitoring Metrics Publisher** su Application Insights |
@@ -637,11 +641,11 @@ Note:
 - Lo zip deve contenere il **contenuto** della cartella `publish` (incluso `host.json` alla radice), non la cartella stessa.
 - Su Flex Consumption il pacchetto viene caricato nel contenitore `function-packages` configurato in **Deployment settings** con l'identità gestita, quindi funziona anche con l'accesso tramite chiave condivisa disabilitato.
 - In alternativa, con Azure Functions Core Tools: `func azure functionapp publish <function-app>` eseguito da `src\Ghas.Sentinel.Function`.
-- Se la Function App ha l'accesso pubblico disabilitato (§15), esegui il comando da una rete con accesso all'endpoint privato `scm`.
+- La configurazione webhook richiede accesso HTTPS pubblico alla Function; non disabilitare `publicNetworkAccess` (§15). Se l'organizzazione richiede ingresso completamente privato, il webhook necessita di un relay esterno, non incluso in questo progetto.
 
 ### Verifica
 
-Function App > **Overview** > scheda **Functions**: deve essere presente la funzione attivata dalla coda Service Bus. In **Monitoring** > **Log stream** non devono comparire errori di avvio o autorizzazione.
+Function App > **Overview** > scheda **Functions**: devono essere presenti `ReceiveGhasAlert` (HTTP) e `ProcessGhasAlert` (Service Bus). In **Monitoring** > **Log stream** non devono comparire errori di avvio o autorizzazione. Crea una chiave dedicata per `ReceiveGhasAlert` e non usare chiavi host/master.
 
 
 ### Alternativa con Azure CLI
@@ -754,6 +758,8 @@ Remove-Item rule.json
 
 Crea **tre sottoscrizioni** per ciascun progetto, una per ogni evento Advanced Security.
 
+Il percorso principale è **Azure DevOps > webhook HTTPS > ReceiveGhasAlert > coda ghas > ProcessGhasAlert > Sentinel**. Le due Function sono nella stessa Function App; l'invio diretto a Service Bus rimane disponibile come modalità precedente, non da attivare contemporaneamente al webhook per gli stessi eventi.
+
 | Evento nella UI | Event ID |
 | --- | --- |
 | Advanced security alert created | `ms.vss-alerts.alert-created-event` |
@@ -766,7 +772,22 @@ La Function elabora fino a 100 messaggi Service Bus per invocazione; ogni messag
 
 Microsoft annuncia anche un evento per l'aggiornamento della validità dei secret, ma il suo ID e il payload del service hook non sono stati verificati. Non è ancora configurato dallo script né supportato come aggiornamento di validità.
 
-### 13.1 Facoltativo: service connection invece della SAS
+### 13.1 Webhook HTTP (consigliato)
+
+1. Pubblica il codice aggiornato e assegna all'identità gestita **Data Sender** e **Data Receiver** sulla coda (§6.4).
+2. Function App > **Functions** > **ReceiveGhasAlert** > **Function keys** > crea una chiave dedicata `azure-devops`. Usa una chiave della singola Function, non una chiave host o master.
+3. Per ogni evento: Azure DevOps > **Project settings** > **Service hooks** > **Create subscription** > **Web Hooks** > seleziona l'evento Advanced Security; mantieni i filtri desiderati.
+4. Azione **Post via HTTP**; URL `https://<function-app>.azurewebsites.net/api/ghas/events?code=<chiave>`.
+5. **Resource details to send: All**, **Messages to send: None**, **Detailed messages to send: None**. Non disabilitare la verifica dei certificati.
+6. Salva e verifica un evento reale in **History**. Il test manuale è in §14.1.
+
+Il webhook accetta un singolo envelope JSON di uno dei tre eventi, fino a **192 KiB**. Restituisce `202 Accepted` solo dopo l'invio in coda, non dopo l'ingestione in Sentinel. `400` indica payload non valido, `401` chiave mancante/errata, `413` payload troppo grande, `415` Content-Type non JSON, `503` errore transitorio di invio. Le chiamate al broker hanno timeout SDK di 10 secondi e nessun retry interno; controlla i retry e lo stato di probation in Azure DevOps, che non garantisce replay illimitato.
+
+L'ID evento diventa il `MessageId`, così la coda può sopprimere duplicati entro la finestra configurata di 10 minuti. Continua a deduplicare per `EventId` nelle query. Il JSON originale rimane in coda: le impostazioni privacy limitano i record Sentinel, non i dati di trasporto. Non registrare body, chiavi o URL con credenziali nei log.
+
+**Migrazione:** verifica prima il webhook, poi sostituisci esplicitamente le sottoscrizioni dirette durante un cutover controllato. Lo script non sovrascrive né elimina sottoscrizioni e blocca percorsi concorrenti/destinazioni differenti. Conserva la configurazione precedente in modo sicuro per rollback; il backfill recupera gli alert attivi, non le transizioni storiche perse. Per ruotare la chiave, creane una seconda, aggiorna le tre sottoscrizioni, verifica le consegne e solo dopo revoca la precedente.
+
+### 13.2 Modalità precedente: service connection invece della SAS
 
 Se non vuoi usare una chiave SAS:
 
@@ -774,7 +795,7 @@ Se non vuoi usare una chiave SAS:
 2. Completa la creazione e annota il service principal associato (**Manage App registration**/**Manage service connection roles**).
 3. Nel portale Azure, sulla coda `ghas` > **Access control (IAM)** > assegna **Azure Service Bus Data Sender** al service principal.
 
-### 13.2 Creazione delle sottoscrizioni
+### 13.3 Modalità precedente: sottoscrizioni dirette a Service Bus
 
 Per ciascuno dei tre eventi:
 
@@ -784,7 +805,7 @@ Per ciascuno dei tre eventi:
 4. **Action**: **Send a message to a Service Bus Queue**.
 5. Autenticazione:
    - **SAS**: incolla la stringa di connessione del criterio `sendOnly` **senza** `;EntityPath=ghas`;
-   - **Service connection**: seleziona la service connection del passaggio 13.1 e inserisci l'host `sb://<namespace>.servicebus.windows.net`.
+   - **Service connection**: seleziona la service connection del passaggio 13.2 e inserisci l'host `sb://<namespace>.servicebus.windows.net`.
 6. **Queue name**: `ghas`.
 7. Seleziona **Send as non-serialized string** (obbligatorio: la Function si aspetta JSON non serializzato da .NET).
 8. Lascia i valori predefiniti per i dettagli della risorsa e dei messaggi.
@@ -795,12 +816,26 @@ Per ciascuno dei tre eventi:
 
 ### Alternativa con Azure CLI
 
-Lo script `scripts/New-GhasServiceHooks.ps1` crea le tre sottoscrizioni con **Send as non-serialized string** (`bypassSerializer`) e non sovrascrive quelle esistenti. Richiede un PAT con permessi di gestione dei service hook nella variabile `AZDO_ACCESS_TOKEN`.
+Lo script `scripts/New-GhasServiceHooks.ps1` supporta `Webhook`, `Sas` e `ServiceConnection`. Controlla tutti e tre gli eventi prima di creare sottoscrizioni e si ferma se trova percorsi duplicati/concorrenti, credenziali o impostazioni differenti. Richiede un PAT con permessi di gestione dei service hook nella variabile `AZDO_ACCESS_TOKEN`.
 
 ```powershell
 $env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
+$env:GHAS_WEBHOOK_FUNCTION_KEY = Read-Host 'Chiave ReceiveGhasAlert' -MaskInput
 
-# Modalità SAS (facoltativamente salva la stringa nel Key Vault)
+.\scripts\New-GhasServiceHooks.ps1 -OrganizationUrl 'https://dev.azure.com/<organizzazione>' `
+  -ProjectId '<id-progetto>' -AuthenticationMode Webhook `
+  -WebhookUrl "https://$func.azurewebsites.net/api/ghas/events"
+
+Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_WEBHOOK_FUNCTION_KEY
+```
+
+Il parametro `WebhookUrl` non deve contenere query string: lo script aggiunge `?code=...` usando la chiave d'ambiente e non la stampa. Tratta l'URL salvato nella sottoscrizione come un segreto e limita l'accesso amministrativo.
+
+Per mantenere il percorso precedente, usa invece:
+
+```powershell
+$env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
+# Modalità diretta SAS (facoltativamente salva la stringa nel Key Vault)
 .\scripts\New-GhasServiceHooks.ps1 -OrganizationUrl 'https://dev.azure.com/<organizzazione>' `
   -ProjectId '<id-progetto>' -NamespaceName $sb -QueueName $queue `
   -ResourceGroup $rg -AuthenticationMode Sas -KeyVaultName $kv
@@ -808,7 +843,7 @@ $env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
 Remove-Item Env:AZDO_ACCESS_TOKEN
 ```
 
-Per la modalità con service connection (13.1), crea la service connection dalla UI di Azure DevOps, assegna il ruolo al suo service principal e avvia lo script con `-AuthenticationMode ServiceConnection -ServiceConnectionId '<id-service-connection>'`:
+Per la modalità diretta con service connection (§13.2), crea la service connection dalla UI di Azure DevOps, assegna il ruolo al suo service principal e avvia lo script con `-AuthenticationMode ServiceConnection -ServiceConnectionId '<id-service-connection>'`:
 
 ```powershell
 az role assignment create --assignee '<app-id-service-principal>' `
@@ -817,6 +852,17 @@ az role assignment create --assignee '<app-id-service-principal>' `
 
 Ripeti lo script per ogni progetto Azure DevOps.
 
+### 13.4 Audit periodico dei service hook (sola lettura)
+
+Il repository include `pipelines/audit-ghas-sentinel.yml` e `scripts/Test-GhasServiceHooks.ps1` per verificare la copertura di tutti i progetti visibili nell'organizzazione:
+
+1. Copia entrambi i file in un repository Azure Repos mantenendo i percorsi, quindi crea una pipeline YAML. La pipeline non ha trigger CI/PR e va avviata manualmente; la pianificazione periodica è facoltativa.
+2. Crea la variabile segreta `GhasAuditPat`. L'identità deve poter enumerare **tutti** i progetti, leggere lo stato di abilitazione Advanced Security e visualizzare le sottoscrizioni dei service hook in ciascun progetto. Servono gli scope di lettura Project and Team (`vso.project`), Code (`vso.code`), Advanced Security (`vso.advsec`) e Service Hooks (`vso.hooks`), oltre ai permessi effettivi nei progetti. La pipeline non usa un'identità Azure né modifica risorse.
+3. Esegui la pipeline indicando `webhookUrl` (endpoint `/api/ghas/events` **senza** query string) oppure, per il percorso diretto legacy, `namespaceName` e `queueName`. Puoi indicare entrambi per confrontare entrambe le destinazioni. Almeno una destinazione è richiesta. `failOnFindings` è `true` per impostazione predefinita; usa `false` solo per una segnalazione non bloccante.
+4. Scarica l'artefatto `ghas-hook-audit`. Contiene progetto/repository, copertura per evento, ID delle sottoscrizioni e errori, senza esportare chiavi o stringhe SAS.
+
+Lo script considera i repository con Code Security o Secret Protection attivi e verifica i tre eventi, hook abilitati, destinazione corretta e assenza di filtri che limitano la copertura. Hook di progetto e hook specifici del repository possono coprire lo stesso evento. Errori API/permessi fanno fallire la pipeline anche con `failOnFindings=false`; progetti non visibili al token non possono essere inclusi, quindi conferma separatamente che l'identità abbia visibilità organizzativa completa. L'audit verifica la configurazione, **non** la validità della chiave Function, la consegna HTTP, RBAC/connettività Service Bus o l'ingestione Sentinel. Dopo aver analizzato il report, correggi gli hook manualmente o con lo script idempotente `New-GhasServiceHooks.ps1`; l'audit non crea, aggiorna o elimina sottoscrizioni.
+
 ---
 
 ## 14. Verifica end-to-end
@@ -824,7 +870,7 @@ Ripeti lo script per ogni progetto Azure DevOps.
 1. Genera o modifica un alert Advanced Security di prova (ad esempio, cambia lo stato di un alert esistente non critico).
 2. Azure DevOps > **Service hooks** > colonna **State**/**History** della sottoscrizione: l'ultima consegna deve risultare **Succeeded**.
 3. Service Bus > coda `ghas` > **Overview**: i messaggi attivi tornano a `0` e i **Dead-letter messages** restano a `0`.
-4. Function App > funzione > **Invocations** oppure Application Insights > **Transaction search**: esecuzione riuscita.
+4. Function App > **ReceiveGhasAlert** e **ProcessGhasAlert** > **Invocations** oppure Application Insights > **Transaction search**: ricezione HTTP `202` e successiva elaborazione riuscita. Il solo `202` non conferma l'ingestione.
 5. Workspace Sentinel > **Logs**:
 
    ```kusto
@@ -841,7 +887,10 @@ Ripeti lo script per ogni progetto Azure DevOps.
 
 | Sintomo | Verifica |
 | --- | --- |
-| Service hook in errore `401`/`403` | Stringa SAS senza `EntityPath`, criterio con diritto **Send**, oppure ruolo **Data Sender** della service connection |
+| Webhook in errore `401`/`403` | Chiave della Function `ReceiveGhasAlert`, URL corretto, accesso pubblico e restrizioni di rete |
+| Webhook `400`/`413`/`415` | Envelope valido, dettagli risorsa All, body entro 192 KiB e Content-Type JSON |
+| Webhook `503`/`5xx` | Ruolo **Data Sender** dell'identità Function, configurazione e connettività Service Bus; controlla History prima del reinvio |
+| Hook diretto precedente in errore `401`/`403` | Stringa SAS senza `EntityPath`, diritto **Send**, oppure ruolo **Data Sender** della service connection |
 | Messaggi fermi in coda | Funzione pubblicata, impostazioni `ServiceBusConnection__*`, ruolo **Data Receiver** dell'identità |
 | Errori `403` dalla Logs Ingestion API | Ruolo **Monitoring Metrics Publisher** sulla DCR e tempo di propagazione |
 | Errori `404`/stream non trovato | `LogsIngestion__DcrImmutableId`, `LogsIngestion__StreamName` ed endpoint della DCE |
@@ -850,12 +899,9 @@ Ripeti lo script per ogni progetto Azure DevOps.
 
 ### 14.1 Test HTTP: invio di un messaggio simulando il service hook
 
-Puoi verificare la catena Service Bus > Function > Sentinel senza generare un alert reale. Invia alla coda, tramite l'API REST di Service Bus, lo stesso payload JSON che spedirebbe il service hook. I record di test contengono dati fittizi: puoi riconoscerli dal prefisso `manual-test-` nell'`EventId`.
+Puoi verificare la catena webhook > Function HTTP > Service Bus > Function di elaborazione > Sentinel senza generare un alert reale. Invia all'endpoint HTTP lo stesso payload JSON che spedirebbe il service hook. I record di test contengono dati fittizi: puoi riconoscerli dal prefisso `manual-test-` nell'`EventId`.
 
-Richiede le variabili `$rg`, `$sb` e `$queue` delle sezioni precedenti. Per l'autenticazione hai due possibilità:
-
-- **SAS**: chiave del criterio `sendOnly` (§6.3);
-- **Entra ID**: il tuo utente deve avere **Azure Service Bus Data Sender** sulla coda.
+Richiede il nome della Function App in `$func` e la chiave dedicata di `ReceiveGhasAlert`. Il chiamante non necessita di un ruolo Service Bus: l'invio è effettuato dall'identità gestita della Function.
 
 ```powershell
 $eventId = "manual-test-$([guid]::NewGuid())"
@@ -880,32 +926,20 @@ $body = @{
   }
 } | ConvertTo-Json -Depth 10
 
-$uri = "https://$sb.servicebus.windows.net/$queue/messages"
-
-# Opzione 1: token SAS dal criterio sendOnly
-$key = az servicebus queue authorization-rule keys list -g $rg --namespace-name $sb `
-  --queue-name $queue -n sendOnly --query primaryKey -o tsv
-$resource = [uri]::EscapeDataString("https://$sb.servicebus.windows.net/$queue".ToLowerInvariant())
-$expiry = [DateTimeOffset]::UtcNow.AddMinutes(10).ToUnixTimeSeconds()
-$hmac = [System.Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes($key))
-$signature = [uri]::EscapeDataString([Convert]::ToBase64String(
-  $hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("$resource`n$expiry"))))
-$auth = "SharedAccessSignature sr=$resource&sig=$signature&se=$expiry&skn=sendOnly"
-
-# Opzione 2: token Entra ID (sostituisce l'opzione 1)
-# $auth = "Bearer $(az account get-access-token --resource https://servicebus.azure.net --query accessToken -o tsv)"
-
+$uri = "https://$func.azurewebsites.net/api/ghas/events"
+$key = Read-Host 'Chiave ReceiveGhasAlert' -MaskInput
 Invoke-RestMethod -Method Post -Uri $uri -Body $body -Headers @{
-  Authorization    = $auth
-  BrokerProperties = (@{ MessageId = $eventId } | ConvertTo-Json -Compress)
-} -ContentType 'application/json'
+  'x-functions-key' = $key
+} -ContentType 'application/json' -StatusCodeVariable httpStatus
+Remove-Variable key
+$httpStatus # atteso: 202
 ```
 
-La risposta `201 Created` non restituisce contenuto. Se `Invoke-RestMethod` non mostra errori, il messaggio è stato accodato.
+La risposta `202 Accepted` non restituisce contenuto. Conferma l'accodamento, non ancora l'ingestione.
 
-- **`MessageId` univoco:** la coda ha il rilevamento dei duplicati attivo per 10 minuti, quindi rieseguendo lo script con lo stesso `MessageId` il messaggio verrebbe scartato. Lo script ne genera uno nuovo a ogni esecuzione.
+- **`MessageId` stabile:** la Function usa l'`id` dell'evento. La coda sopprime duplicati per 10 minuti. Lo script di test genera un ID nuovo a ogni esecuzione; un retry dello stesso evento deve riusare l'ID originale.
 - **Altri eventi:** per simulare un cambio di stato, usa `eventType = 'ms.vss-alerts.alert-state-changed-event'` e `state = 'dismissed'` (o `fixed`) con lo stesso `alertId`.
-- **File `.http`:** in alternativa allo script usa [`tests/http/send-test-alert.http`](tests/http/send-test-alert.http) con l'estensione VS Code **REST Client** o con Visual Studio. Imposta `@namespace` e `@authorization` (il valore di `$auth` dello script, oppure `Bearer <token>`), quindi esegui **Send Request** su "Alert created" e, se vuoi, su "Alert state changed". `MessageId`, `id` e data vengono generati a ogni invio.
+- **File `.http`:** in alternativa usa [`tests/http/send-test-alert.http`](tests/http/send-test-alert.http) con REST Client o Visual Studio. Imposta `@webhookBaseUrl` e `@functionKey`, quindi esegui "Alert created", "Alert state changed" o "Alert updated". L'ultimo esempio rimane riservato ai producer diretti Service Bus e supporta un array, che il webhook non accetta. Non salvare chiavi nel file versionato.
 
 Dopo alcuni minuti controlla il risultato:
 
@@ -917,7 +951,7 @@ GHASAlerts_CL
 
 Se il messaggio finisce in dead-letter, consulta la tabella **Problemi comuni** qui sopra. A test concluso, i record fittizi restano nella tabella fino alla scadenza della retention; filtrali con `EventId !startswith "manual-test-"` nelle query, se necessario.
 
-> In modalità privata (§15) la chiamata deve partire da una rete che raggiunge l'endpoint privato di Service Bus, a meno che non sia attivo `allowPublicServiceBusAccess`.
+> In modalità hub-spoke (§15) il webhook resta pubblico e autenticato. La Function raggiunge il Service Bus privato tramite integrazione VNet; solo backfill e invii diretti necessitano di raggiungibilità della coda.
 
 Per l'importazione iniziale degli alert attivi già esistenti vedi la sezione **Backfill active alerts** del [README](README.md#backfill-active-alerts): richiede l'esecuzione di un'utilità .NET e non è disponibile solo tramite interfaccia grafica.
 
@@ -946,7 +980,8 @@ Applica questa sezione solo se l'hub & spoke esiste già (VNet, subnet, zone DNS
 | --- | --- |
 | Service Bus | Tier **Premium**, 1 messaging unit, da scegliere alla creazione (non si può passare da Standard a Premium) |
 | Key Vault | **Purge protection** abilitata |
-| Storage, Service Bus, Key Vault | **Networking** > **Public network access**: Disabled (per Service Bus solo se non serve l'eccezione per i service hook) |
+| Storage, Service Bus, Key Vault | **Networking** > **Public network access**: Disabled (per Service Bus l'eccezione è necessaria solo per gli hook diretti precedenti) |
+| Function App | Accesso pubblico HTTPS abilitato per il webhook con chiave dedicata; backend raggiunti tramite integrazione VNet |
 | Application Insights | **Network Isolation**: ingestione e query pubbliche disabilitate |
 | DCE | **Network Isolation** > accesso pubblico disabilitato |
 
@@ -966,7 +1001,7 @@ Per ogni risorsa: **Networking** > **Private endpoint connections** > **+ Privat
 ### 15.3 Function App
 
 1. **Settings** > **Networking** > **Outbound traffic configuration** > **Virtual network integration** > **Add virtual network integration** > subnet di integrazione delegata a `Microsoft.App/environments` > **Connect**.
-2. **Networking** > **Inbound traffic configuration** > **Public network access**: Disabled, dopo aver creato l'endpoint privato `sites`.
+2. **Networking** > **Inbound traffic configuration** > **Public network access**: Enabled. L'endpoint privato `sites` può coesistere, ma Azure DevOps Services usa l'ingresso pubblico autenticato. Questo mantiene anche raggiungibile l'endpoint SCM per la pubblicazione. Questa è una configurazione ibrida, non completamente privata; per una Function completamente privata serve un relay d'ingresso esterno, non incluso.
 
 ### 15.4 Azure Monitor Private Link Scope
 
@@ -974,7 +1009,7 @@ AMPLS esistente > **Configure** > **Azure Monitor Resources** > **+ Add** > aggi
 
 ### 15.5 Service hook
 
-I service hook di Azure DevOps Services **non possono raggiungere un Service Bus raggiungibile solo privatamente**. Se servono i service hook diretti, lascia abilitato l'accesso pubblico **solo** sul namespace Service Bus. Questa è un'eccezione ibrida, non una distribuzione completamente privata.
+I service hook di Azure DevOps Services **non possono raggiungere endpoint esclusivamente privati**. Nel nuovo percorso chiamano la Function pubblica autenticata, che inoltra alla coda privata; lascia `allowPublicServiceBusAccess: false`. Solo per i service hook diretti precedenti abilita anche l'accesso pubblico del namespace Service Bus. Una Function completamente privata richiede un relay d'ingresso esterno, non incluso.
 
 
 ### Alternativa con Azure CLI
@@ -1046,12 +1081,12 @@ Nel passaggio 8 aggiungi `dataCollectionEndpointId = $dceId` all'interno di `pro
 $ingestionEndpoint = az rest --method get --url $dceUrl --query properties.logsIngestion.endpoint -o tsv
 ```
 
-Dopo il passaggio 9, crea l'endpoint privato della Function App e disabilita l'accesso pubblico:
+Dopo il passaggio 9, crea l'endpoint privato della Function App mantenendo l'accesso pubblico per il webhook:
 
 ```powershell
 $funcId = az functionapp show -g $rg -n $func --query id -o tsv
 New-GhasPrivateEndpoint 'pe-function' $funcId 'sites'
-az resource update --ids $funcId --set properties.publicNetworkAccess=Disabled --output none
+az resource update --ids $funcId --set properties.publicNetworkAccess=Enabled --output none
 ```
 
 ---
@@ -1065,6 +1100,7 @@ az resource update --ids $funcId --set properties.publicNetworkAccess=Disabled -
 | Identità gestita Function | Storage Queue Data Contributor | Storage account |
 | Identità gestita Function | Storage Table Data Contributor | Storage account |
 | Identità gestita Function | Azure Service Bus Data Receiver | Coda `ghas` |
+| Identità gestita Function | Azure Service Bus Data Sender | Coda `ghas` |
 | Identità gestita Function | Monitoring Metrics Publisher | DCR |
 | Service principal della service connection (facoltativo) | Azure Service Bus Data Sender | Coda `ghas` |
 | Utente o identità del backfill (facoltativo) | Azure Service Bus Data Sender | Coda `ghas` |

@@ -165,7 +165,7 @@ class PrivateNetworkingTests(unittest.TestCase):
 
     def test_function_joins_existing_subnet_only_in_private_mode(self):
         properties = self.resource("functionApp", "Microsoft.Web/sites")["properties"]
-        for configuration, access in [(None, "Enabled"), (self.private, "Disabled")]:
+        for configuration, access in [(None, "Enabled"), (self.private, "Enabled")]:
             subnet = self.module_parameter("functionApp", "integrationSubnetId", configuration)
             parameters = {
                 "integrationSubnetId": subnet,
@@ -179,6 +179,19 @@ class PrivateNetworkingTests(unittest.TestCase):
         for module in ["dataPrivateEndpoints", "dcePrivateLink", "appInsightsPrivateLink"]:
             self.assertIn(module, dependencies)
         self.assertNotIn("functionPrivateEndpoint", dependencies)
+
+    def test_webhook_identity_can_send_and_receive_on_the_same_queue(self):
+        for module, role in [
+            ("serviceBusQueueSender", "69a216fc-b8fb-44d8-bc22-1f3c2cd27a39"),
+            ("serviceBusQueueReceiver", "4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0"),
+        ]:
+            parameters = self.modules[module]["properties"]["parameters"]
+            self.assertEqual(self.root_policy(parameters["roleDefinitionId"]["value"], None), role)
+            self.assertEqual(parameters["principalId"],
+                             self.modules["serviceBusQueueReceiver"]["properties"]["parameters"]["principalId"])
+            self.assertIn("serviceBusQueue", parameters["queueName"]["value"])
+            self.assertIn(module, self.modules["functionApp"]["dependsOn"])
+        self.assertIn("webhookUrl", self.template["outputs"])
 
     def test_dedicated_private_data_mode_keeps_storage_private_and_public_deployment(self):
         for module in ["storage", "keyVault"]:

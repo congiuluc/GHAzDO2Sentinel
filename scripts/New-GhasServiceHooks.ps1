@@ -6,15 +6,15 @@ param(
     [Parameter(Mandatory)]
     [string] $ProjectId,
 
-    [Parameter(Mandatory)]
     [string] $NamespaceName,
 
-    [Parameter(Mandatory)]
     [string] $QueueName,
 
     [Parameter(Mandatory)]
-    [ValidateSet('Sas', 'ServiceConnection')]
+    [ValidateSet('Webhook', 'Sas', 'ServiceConnection')]
     [string] $AuthenticationMode,
+
+    [uri] $WebhookUrl,
 
     [string] $ResourceGroup,
 
@@ -42,9 +42,41 @@ $headers = @{
     Accept = 'application/json'
 }
 
-$consumerInputs = @{
-    queueName = $QueueName
-    bypassSerializer = $true
+$consumerId = 'azureServiceBus'
+$consumerActionId = 'serviceBusQueueSend'
+
+if ($AuthenticationMode -eq 'Webhook') {
+    if ($null -eq $WebhookUrl -or -not $WebhookUrl.IsAbsoluteUri -or
+        $WebhookUrl.Scheme -ne 'https' -or
+        -not [string]::IsNullOrEmpty($WebhookUrl.Query) -or
+        -not [string]::IsNullOrEmpty($WebhookUrl.Fragment) -or
+        -not [string]::IsNullOrEmpty($WebhookUrl.UserInfo)) {
+        throw 'WebhookUrl must be an absolute HTTPS endpoint without credentials, query string or fragment.'
+    }
+
+    $functionKey = [Environment]::GetEnvironmentVariable('GHAS_WEBHOOK_FUNCTION_KEY')
+    if ([string]::IsNullOrWhiteSpace($functionKey)) {
+        throw 'Set GHAS_WEBHOOK_FUNCTION_KEY to a function-scoped key for ReceiveGhasAlert.'
+    }
+
+    $consumerId = 'webHooks'
+    $consumerActionId = 'httpRequest'
+    $consumerInputs = @{
+        url = "$($WebhookUrl.AbsoluteUri)?code=$([uri]::EscapeDataString($functionKey))"
+        resourceDetailsToSend = 'all'
+        messagesToSend = 'none'
+        detailedMessagesToSend = 'none'
+    }
+}
+else {
+    if ([string]::IsNullOrWhiteSpace($NamespaceName) -or [string]::IsNullOrWhiteSpace($QueueName)) {
+        throw 'NamespaceName and QueueName are required for direct Service Bus modes.'
+    }
+
+    $consumerInputs = @{
+        queueName = $QueueName
+        bypassSerializer = $true
+    }
 }
 
 if ($AuthenticationMode -eq 'Sas') {
@@ -84,7 +116,7 @@ if ($AuthenticationMode -eq 'Sas') {
         Write-Host "Stored the queue-scoped SAS credential in Key Vault secret '$KeyVaultSecretName'."
     }
 }
-else {
+elseif ($AuthenticationMode -eq 'ServiceConnection') {
     if ([string]::IsNullOrWhiteSpace($ServiceConnectionId)) {
         throw 'ServiceConnectionId is required for ServiceConnection mode.'
     }
@@ -103,29 +135,55 @@ $eventTypes = @(
     'ms.vss-alerts.alert-updated-event'
 )
 
+# Preflight every event before creating subscriptions, including legacy-route conflicts.
+$missingEventTypes = @()
 foreach ($eventType in $eventTypes) {
-    $existing = $subscriptions | Where-Object {
+    $existing = @($subscriptions | Where-Object {
         $_.publisherId -eq 'advsec' -and
         $_.eventType -eq $eventType -and
-        $_.consumerId -eq 'azureServiceBus' -and
-        $_.consumerActionId -eq 'serviceBusQueueSend' -and
+        (($_.consumerId -eq 'azureServiceBus' -and $_.consumerActionId -eq 'serviceBusQueueSend') -or
+         ($_.consumerId -eq 'webHooks' -and $_.consumerActionId -eq 'httpRequest')) -and
         $_.publisherInputs.projectId -eq $ProjectId
-    } | Select-Object -First 1
+    })
 
-    if ($null -ne $existing) {
-        if ($existing.consumerInputs.queueName -ne $QueueName) {
-            throw "A subscription for '$eventType' already targets another queue (subscription $($existing.id))."
+    if ($existing.Count -gt 1) {
+        throw "Multiple delivery subscriptions exist for '$eventType'. Remove conflicting subscriptions before retrying."
+    }
+
+    if ($existing.Count -eq 1) {
+        $subscription = $existing[0]
+        if ($subscription.consumerId -ne $consumerId -or $subscription.consumerActionId -ne $consumerActionId) {
+            throw "A different delivery route exists for '$eventType' (subscription $($subscription.id)). Migrate it explicitly before retrying."
         }
 
-        Write-Host "Already configured: $eventType (subscription $($existing.id))."
+        foreach ($inputName in $consumerInputs.Keys) {
+            if ($inputName -eq 'bypassSerializer' -and
+                [string]$subscription.consumerInputs.$inputName -ieq [string]$consumerInputs[$inputName]) {
+                continue
+            }
+
+            if ([string]$subscription.consumerInputs.$inputName -cne [string]$consumerInputs[$inputName]) {
+                throw "A subscription for '$eventType' has a different destination, credential or payload setting (subscription $($subscription.id)). Update it explicitly before retrying."
+            }
+        }
+
+        if ($subscription.status -and $subscription.status -ne 'enabled') {
+            throw "The subscription for '$eventType' is not enabled (subscription $($subscription.id)). Check its delivery history before retrying."
+        }
+
+        Write-Host "Already configured: $eventType (subscription $($subscription.id))."
         continue
     }
 
+    $missingEventTypes += $eventType
+}
+
+foreach ($eventType in $missingEventTypes) {
     $body = @{
         publisherId = 'advsec'
         eventType = $eventType
-        consumerId = 'azureServiceBus'
-        consumerActionId = 'serviceBusQueueSend'
+        consumerId = $consumerId
+        consumerActionId = $consumerActionId
         publisherInputs = @{
             projectId = $ProjectId
         }

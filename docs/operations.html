@@ -43,10 +43,12 @@
             <h2>Keep the signal useful</h2>
             <div class="cards two">
               <article class="card"><h3>Privacy by default</h3><p>Raw events and physical and logical locations are excluded by default. Backfill selects an allowlist of top-level alert fields.</p></article>
-              <article class="card"><h3>Least-privilege paths</h3><p>The Function uses managed identity for storage, queue receive, and DCR publishing. Sending is separately authorized by SAS or a service connection.</p></article>
+              <article class="card"><h3>Least-privilege paths</h3><p>The webhook uses a dedicated Function key. Managed identity authorizes storage, queue send/receive, and DCR publishing. SAS or service connections are only for legacy direct hooks.</p></article>
               <article class="card"><h3>Watch the queue</h3><p>Inspect dead-letter messages, Service Bus metrics, and Function traces. Enable operational panels in the workbook when needed.</p></article>
               <article class="card"><h3>Deduplicate queries</h3><p>Use <code>EventId</code> to account for retries. The workbook shows the latest event by repository, alert, and branch.</p></article>
             </div>
+            <p>Webhook privacy settings affect Sentinel records, not the original JSON stored in the queue. Restrict queue access/retention. Never log request bodies, Function keys, or subscription URLs containing keys.</p>
+            <p>For delivery failures, inspect Azure DevOps service-hook History and <code>ReceiveGhasAlert</code> invocations first. <code>202</code> means the event was queued; trace <code>ProcessGhasAlert</code> and the dead-letter queue for downstream failures. Correct <code>400</code>/<code>413</code>/<code>415</code> payload errors, rotate invalid keys for <code>401</code>, and check Data Sender RBAC and connectivity for queue-send failures. Azure DevOps retry/probation is finite.</p>
           </section>
           <section class="content-section" id="query">
             <h2>A deduplicated starting query</h2>

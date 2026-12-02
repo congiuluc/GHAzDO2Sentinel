@@ -59,14 +59,14 @@ param privateNetwork {
   @minLength(1)
   monitorPrivateLinkScopeResourceId: string
   privateDnsZoneResourceIds: privateDnsZones
-  @description('Explicit exception for Azure DevOps Services hooks. Exposes the authenticated Service Bus public endpoint.')
+  @description('Legacy direct-to-queue hooks only. Exposes authenticated Service Bus public access; Function webhooks do not need this exception.')
   allowPublicServiceBusAccess: bool?
 }?
 
 @description('Create dedicated private connectivity for storage and Key Vault only. Service Bus, Monitor and Function ingress remain public. Existing hub-spoke settings take precedence.')
 param privateDataNetwork bool = false
 
-@description('Enable Service Bus SAS authentication. Disable when organizational policy requires Microsoft Entra service-connection authentication.')
+@description('Enable Service Bus SAS authentication for legacy direct service hooks. The Function webhook uses managed identity and does not require SAS.')
 param serviceBusSasEnabled bool = true
 
 var privateNetworkingEnabled = privateNetwork != null
@@ -89,6 +89,7 @@ var storageRoleDefinitionIds = [
   '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3' // Storage Table Data Contributor
 ]
 var serviceBusDataReceiverRoleId = '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0'
+var serviceBusDataSenderRoleId = '69a216fc-b8fb-44d8-bc22-1f3c2cd27a39'
 var privateDataEndpointDefinitions = [
   { key: 'storage-blob', target: 'storage', groupId: 'blob', dnsZone: 'blob' }
   { key: 'storage-queue', target: 'storage', groupId: 'queue', dnsZone: 'queue' }
@@ -190,6 +191,17 @@ module serviceBusQueueReceiver './modules/messaging/service-bus-queue-role-assig
   }
 }
 
+module serviceBusQueueSender './modules/messaging/service-bus-queue-role-assignment.bicep' = {
+  name: 'ghas-servicebus-sender-${suffix}'
+  params: {
+    namespaceName: serviceBusNamespace.outputs.namespaceName
+    queueName: serviceBusQueue.outputs.queueName
+    roleDefinitionId: serviceBusDataSenderRoleId
+    identityResourceId: identity.outputs.resourceId
+    principalId: identity.outputs.principalId
+  }
+}
+
 module serviceBusDiagnostics './modules/messaging/service-bus-diagnostics.bicep' = {
   name: 'ghas-servicebus-diagnostics-${suffix}'
   params: {
@@ -240,11 +252,12 @@ module functionApp './modules/compute/function-app.bicep' = {
     integrationSubnetId: privateNetworkingEnabled
       ? privateNetwork!.functionIntegrationSubnetId
       : (dedicatedPrivateDataNetworkEnabled ? privateDataVnet!.outputs.integrationSubnetId : '')
-    publicNetworkAccessEnabled: !privateNetworkingEnabled
+    publicNetworkAccessEnabled: true
   }
   dependsOn: [
     storageRoleAssignments
     serviceBusQueueReceiver
+    serviceBusQueueSender
     dataPrivateEndpoints
     dcePrivateLink
     appInsightsPrivateLink
@@ -345,6 +358,7 @@ module appInsightsPrivateLink './modules/networking/monitor-private-link-scoped-
 }
 
 output functionAppName string = functionApp.outputs.name
+output webhookUrl string = functionApp.outputs.webhookUrl
 output serviceBusNamespace string = serviceBusNamespace.outputs.namespaceName
 output serviceBusQueueName string = serviceBusQueue.outputs.queueName
 output serviceBusSendAuthorizationRule string = serviceBusQueue.outputs.sendAuthorizationRule

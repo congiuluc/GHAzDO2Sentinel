@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="570" viewBox="0 0 1440 570" role="img" aria-labelledby="title description">
+  <title id="title">Azure DevOps webhook to Microsoft Sentinel</title>
+  <desc id="description">Azure DevOps sends a key-authenticated HTTPS webhook to ReceiveGhasAlert. The Function validates and enqueues the original event, then returns 202. ProcessGhasAlert reads the queue, normalizes and ingests through the DCR into Sentinel. Backfill sends directly to the same queue. Managed identity authorizes queue send, receive and ingestion. Public Function ingress can connect to private backends.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#0078d4"/>
+    </marker>
+    <style>
+      text { font-family: Segoe UI, Arial, sans-serif; fill: #172b4d; }
+      .heading { font-size: 28px; font-weight: 700; }
+      .label { font-size: 19px; font-weight: 600; }
+      .detail { font-size: 16px; }
+      .node { fill: #cfe4fa; stroke: #0078d4; stroke-width: 2; }
+      .flow { fill: none; stroke: #0078d4; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1440" height="570" rx="16" fill="#ffffff"/>
+  <text x="35" y="50" class="heading">Azure DevOps Advanced Security to Microsoft Sentinel</text>
+  <rect x="290" y="85" width="820" height="280" rx="12" fill="none" stroke="#0078d4" stroke-dasharray="6 5"/>
+  <text x="310" y="115" class="detail">Application resources: two Functions in the same Function App</text>
+  <rect class="node" x="30" y="160" width="200" height="100" rx="10"/>
+  <text x="50" y="195" class="label">Azure DevOps</text>
+  <text x="50" y="225" class="detail">3 alert event types</text>
+  <path class="flow" d="M230 210 H320"/>
+  <text x="235" y="155" class="detail">HTTPS</text>
+  <text x="235" y="177" class="detail">+ key</text>
+  <rect class="node" x="320" y="160" width="225" height="100" rx="10"/>
+  <text x="338" y="195" class="label">ReceiveGhasAlert</text>
+  <text x="338" y="225" class="detail">Validate + enqueue</text>
+  <path class="flow" d="M545 210 H600"/>
+  <rect class="node" x="600" y="160" width="170" height="100" rx="10"/>
+  <text x="617" y="195" class="label">Service Bus</text>
+  <text x="617" y="225" class="detail">ghas queue</text>
+  <path class="flow" d="M770 210 H825"/>
+  <rect class="node" x="825" y="160" width="255" height="100" rx="10"/>
+  <text x="843" y="195" class="label">ProcessGhasAlert</text>
+  <text x="843" y="225" class="detail">Normalize + ingest</text>
+  <path class="flow" d="M1080 210 H1150"/>
+  <rect class="node" x="1150" y="160" width="260" height="100" rx="10"/>
+  <text x="1168" y="195" class="label">Microsoft Sentinel</text>
+  <text x="1168" y="225" class="detail">DCR / GHASAlerts_CL</text>
+  <text x="320" y="300" class="detail">202 only after enqueue; event ID becomes MessageId</text>
+  <text x="320" y="330" class="detail">Managed identity: queue Data Sender + Data Receiver, DCR publishing</text>
+  <rect class="node" x="30" y="390" width="200" height="80" rx="10"/>
+  <text x="50" y="425" class="label">Active-alert backfill</text>
+  <text x="50" y="450" class="detail">Direct queue send</text>
+  <path class="flow" d="M230 430 H270 V285 H620 V260"/>
+  <text x="750" y="415" class="detail">Queue failures: retry / dead-letter</text>
+  <text x="750" y="445" class="detail">At least once: deduplicate by EventId</text>
+  <text x="35" y="515" class="detail">Hybrid networking: public key-authenticated Function HTTPS ingress; optional private Service Bus, storage and Monitor.</text>
+  <text x="35" y="545" class="detail">Legacy direct Service Bus hooks remain supported; never enable both routes for the same project event.</text>
+</svg>

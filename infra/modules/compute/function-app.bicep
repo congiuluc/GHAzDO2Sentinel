@@ -15,7 +15,8 @@ param dcrImmutableId string
 param maximumInstanceCount int
 param instanceMemoryMB int
 param integrationSubnetId string = ''
-param publicNetworkAccessEnabled bool = empty(integrationSubnetId)
+@description('Keep HTTPS ingress reachable by Azure DevOps webhooks; function-level authentication is required.')
+param publicNetworkAccessEnabled bool = true
 
 resource applicationInsights 'Microsoft.Insights/components@2020-02-02' existing = {
   name: applicationInsightsName
@@ -87,3 +88,4 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
 
 output name string = functionApp.name
 output resourceId string = functionApp.id
+output webhookUrl string = 'https://${functionApp.properties.defaultHostName}/api/ghas/events'

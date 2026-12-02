@@ -45,11 +45,12 @@
               <table>
                 <thead><tr><th scope="col">Path</th><th scope="col">Responsibility</th></tr></thead>
                 <tbody>
-                  <tr><td><code>src/Ghas.Sentinel.Function</code></td><td>Queue-triggered Function and Logs Ingestion client.</td></tr>
+                  <tr><td><code>src/Ghas.Sentinel.Function</code></td><td>Key-authenticated HTTP webhook, queue-triggered processor, and Logs Ingestion client.</td></tr>
                   <tr><td><code>src/Ghas.Sentinel.Core</code></td><td>Normalization, record schema, and initial-load envelope.</td></tr>
                   <tr><td><code>src/Ghas.Sentinel.Backfill</code></td><td>Active-alert backfill command-line tool.</td></tr>
                   <tr><td><code>infra/</code></td><td>Bicep orchestrator, component modules, workspace resources, and role assignments.</td></tr>
-                  <tr><td><code>scripts/</code></td><td>Azure DevOps service-hook setup.</td></tr>
+                  <tr><td><code>scripts/</code></td><td>Webhook/direct service-hook setup and organization-wide hook audit.</td></tr>
+                  <tr><td><code>pipelines/audit-ghas-sentinel.yml</code></td><td>Manual Azure Pipelines entry point for the read-only organization-wide hook audit.</td></tr>
                   <tr><td><code>sentinel/</code></td><td>Workbook definition and analytics-rule query.</td></tr>
                 </tbody>
               </table>

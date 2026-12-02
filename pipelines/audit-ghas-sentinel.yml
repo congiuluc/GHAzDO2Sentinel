@@ -1,0 +1,53 @@
+trigger: none
+pr: none
+
+parameters:
+  - name: webhookUrl
+    displayName: ReceiveGhasAlert endpoint (https://<function-app>.azurewebsites.net/api/ghas/events), without key
+    type: string
+    default: ' '
+  - name: namespaceName
+    displayName: Legacy direct Service Bus namespace (without suffix); leave blank for webhook-only
+    type: string
+    default: ' '
+  - name: queueName
+    displayName: Legacy direct Service Bus queue
+    type: string
+    default: ghas
+  - name: failOnFindings
+    type: boolean
+    default: true
+
+pool:
+  vmImage: windows-latest
+
+steps:
+  - checkout: self
+    persistCredentials: false
+  - task: PowerShell@2
+    displayName: Audit GHAS service hooks across the organization
+    inputs:
+      pwsh: true
+      targetType: inline
+      script: |
+        & .\scripts\Test-GhasServiceHooks.ps1 `
+          -OrganizationUrl $env:AZDO_ORGANIZATION_URL `
+          -WebhookUrl "$env:SENTINEL_WEBHOOK_URL".Trim() `
+          -NamespaceName "$env:SENTINEL_NAMESPACE".Trim() `
+          -QueueName $env:SENTINEL_QUEUE `
+          -ReportPath (Join-Path $env:REPORT_DIRECTORY 'ghas-hooks.json') `
+          -FailOnFindings ([bool]::Parse($env:FAIL_ON_FINDINGS))
+    env:
+      AZDO_ORGANIZATION_URL: $(System.CollectionUri)
+      AZDO_ACCESS_TOKEN: $(GhasAuditPat)
+      SENTINEL_WEBHOOK_URL: ${{ parameters.webhookUrl }}
+      SENTINEL_NAMESPACE: ${{ parameters.namespaceName }}
+      SENTINEL_QUEUE: ${{ parameters.queueName }}
+      FAIL_ON_FINDINGS: ${{ parameters.failOnFindings }}
+      REPORT_DIRECTORY: $(Build.ArtifactStagingDirectory)\ghas-audit
+  - task: PublishPipelineArtifact@1
+    displayName: Publish GHAS hook audit report
+    condition: succeededOrFailed()
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)\ghas-audit
+      artifact: ghas-hook-audit

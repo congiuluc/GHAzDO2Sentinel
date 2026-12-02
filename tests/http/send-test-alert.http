@@ -1,14 +1,20 @@
-# Simulates the Azure DevOps Advanced Security service hook by sending a message
-# directly to the Service Bus queue (REST Client for VS Code or Visual Studio .http).
+# Simulates Azure DevOps Advanced Security webhooks sent to the HTTP Function,
+# then queued and ingested into Sentinel (REST Client or Visual Studio .http).
 # Records contain fictitious data. The created event uses a "TEST - " title; the
 # state-change event uses the same alert ID and omits the title like a real hook.
 #
-# Authorization (set @authorization):
+# Set @webhookBaseUrl and @functionKey for the primary webhook path.
+# A 202 Accepted response means the event was queued, not yet ingested.
+# Local Core Tools normally does not enforce function keys.
+#
+# Legacy direct Service Bus example only (last request, set @authorization):
 #   - SAS:      SharedAccessSignature sr=...&sig=...&se=...&skn=sendOnly  (see MANUAL_SETUP.md §14.1)
 #   - Entra ID: Bearer <token>  from  az account get-access-token --resource https://servicebus.azure.net --query accessToken -o tsv
 #               (requires Azure Service Bus Data Sender on the queue)
-# A 201 Created response with an empty body means the message was enqueued.
+# Direct Service Bus returns 201 Created rather than 202 Accepted.
 
+@webhookBaseUrl = https://<function-app>.azurewebsites.net
+@functionKey = <function-scoped-key>
 @namespace = <service-bus-namespace>
 @queue = ghas
 @authorization = <SharedAccessSignature ... | Bearer ...>
@@ -20,10 +26,9 @@
 @repositoryUrl = https://dev.azure.com/contoso/Security/_git/app
 
 ### Alert created
-POST https://{{namespace}}.servicebus.windows.net/{{queue}}/messages
-Authorization: {{authorization}}
+POST {{webhookBaseUrl}}/api/ghas/events
+x-functions-key: {{functionKey}}
 Content-Type: application/json
-BrokerProperties: {"MessageId":"{{$guid}}"}
 
 {
   "id": "manual-test-{{$guid}}",
@@ -48,10 +53,9 @@ BrokerProperties: {"MessageId":"{{$guid}}"}
 }
 
 ### Alert state changed (dismissed)
-POST https://{{namespace}}.servicebus.windows.net/{{queue}}/messages
-Authorization: {{authorization}}
+POST {{webhookBaseUrl}}/api/ghas/events
+x-functions-key: {{functionKey}}
 Content-Type: application/json
-BrokerProperties: {"MessageId":"{{$guid}}"}
 
 {
   "id": "manual-test-{{$guid}}",
@@ -78,7 +82,30 @@ BrokerProperties: {"MessageId":"{{$guid}}"}
   }
 }
 
-### Custom producer: two events in one Service Bus message
+### Alert updated
+POST {{webhookBaseUrl}}/api/ghas/events
+x-functions-key: {{functionKey}}
+Content-Type: application/json
+
+{
+  "id": "manual-test-{{$guid}}",
+  "eventType": "ms.vss-alerts.alert-updated-event",
+  "resource": {
+    "alertId": {{alertId}},
+    "repositoryUrl": "{{repositoryUrl}}",
+    "state": "active",
+    "severity": "medium"
+  }
+}
+
+### Invalid payload: expect 400, nothing enqueued
+POST {{webhookBaseUrl}}/api/ghas/events
+x-functions-key: {{functionKey}}
+Content-Type: application/json
+
+{"eventType":"ms.vss-alerts.alert-created-event","resource":{}}
+
+### Legacy custom producer: two events in one Service Bus message (not a webhook)
 POST https://{{namespace}}.servicebus.windows.net/{{queue}}/messages
 Authorization: {{authorization}}
 Content-Type: application/json

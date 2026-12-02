@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Connect Azure DevOps Advanced Security events to the queue with SAS or a service connection.">
+  <meta name="description" content="Connect Azure DevOps Advanced Security to a key-authenticated Function webhook and Service Bus.">
   <title>Service hooks | GHAS to Sentinel</title>
   <script src="assets/theme.js"></script>
   <script src="assets/nav.js" defer></script>
@@ -41,9 +41,27 @@
 
           <section class="content-section" id="service-hooks">
             <h2>Configure Azure DevOps service hooks</h2>
-            <p class="lead">The script creates or recognizes project-scoped subscriptions for the three alert events. Existing matching subscriptions are not overwritten; a subscription targeting another queue causes the script to stop.</p>
+            <p class="lead">Use Web Hooks to POST created, state-changed, and updated Advanced Security events to the HTTP Function. The Function validates and enqueues the original event; the existing queue consumer ingests it into Sentinel.</p>
             <details open>
-              <summary>Option A: queue-scoped Send SAS</summary>
+              <summary>Recommended: Function webhook</summary>
+              <div>
+                <p>Deploy the updated infrastructure and code. Under <strong>Functions &gt; ReceiveGhasAlert &gt; Function keys</strong>, create a dedicated function-scoped key named <code>azure-devops</code>, not a host/master key. Bicep grants the Function identity Data Sender and Data Receiver on the queue.</p>
+                <pre tabindex="0" role="region" aria-label="Webhook configuration"><code>$env:AZDO_ACCESS_TOKEN = Read-Host 'Azure DevOps PAT' -MaskInput
+$env:GHAS_WEBHOOK_FUNCTION_KEY = Read-Host 'ReceiveGhasAlert key' -MaskInput
+.\scripts\New-GhasServiceHooks.ps1 `
+  -OrganizationUrl 'https://dev.azure.com/&lt;organization&gt;' `
+  -ProjectId '&lt;project-id&gt;' `
+  -AuthenticationMode Webhook `
+  -WebhookUrl 'https://&lt;function-app&gt;.azurewebsites.net/api/ghas/events'
+Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_WEBHOOK_FUNCTION_KEY</code></pre>
+                <p>The script adds the key as <code>?code=...</code> without printing it. In the Azure DevOps UI, select <strong>Web Hooks &gt; Post via HTTP</strong>, use the URL including the key, choose <strong>Resource details: All</strong>, and set both message-detail options to <strong>None</strong>. Treat that URL as a secret. Do not disable certificate validation.</p>
+                <p><code>POST /api/ghas/events</code> requires JSON and accepts one supported alert envelope, up to 192 KiB. <code>202</code> confirms enqueueing, not Sentinel ingestion. Invalid envelopes return <code>400</code>, missing/invalid keys <code>401</code>, oversized bodies <code>413</code>, non-JSON content <code>415</code>, and transient send failures <code>503</code>. Inspect delivery History; retries are not unlimited.</p>
+                <p>Public Function HTTPS ingress remains enabled even with private backends; outbound VNet integration reaches private Service Bus. Direct Service Bus SAS is not needed for this path.</p>
+              </div>
+            </details>
+            <div class="note"><strong>Migration and rotation:</strong> Existing subscriptions are never overwritten. The script preflights every event and stops on conflicting routes, destinations, credentials, payload settings or duplicates. Explicitly replace old subscriptions during a controlled cutover; never leave direct and webhook routes active together. Test with <code>tests/http/send-test-alert.http</code>. Rotate keys by updating all subscriptions to a second key before revoking the old one. Active-alert backfill can reconcile active alerts, not missed historical transitions.</div>
+            <details>
+              <summary>Legacy option A: queue-scoped Send SAS</summary>
               <div>
                 <p>Sign in with Azure CLI and set the token in the current PowerShell process. The optional <code>-KeyVaultName</code> stores the queue-scoped credential in Key Vault and requires permission to set secrets.</p>
                 <pre tabindex="0" role="region" aria-label="SAS service-hook configuration"><code>$env:AZDO_ACCESS_TOKEN = '&lt;pat&gt;'
@@ -57,7 +75,7 @@
               </div>
             </details>
             <details>
-              <summary>Option B: Azure Resource Manager service connection</summary>
+              <summary>Legacy option B: Azure Resource Manager service connection</summary>
               <div>
                 <p>Grant the service connection's principal the Azure Service Bus Data Sender role on the namespace or queue. A service connection configured for workload identity federation can be used.</p>
                 <pre tabindex="0" role="region" aria-label="Service connection hook configuration"><code>$env:AZDO_ACCESS_TOKEN = '&lt;pat&gt;'
@@ -70,6 +88,12 @@
   -ServiceConnectionId '&lt;service-connection-id&gt;'</code></pre>
               </div>
             </details>
+          </section>
+          <section class="content-section" id="hook-audit">
+            <h2>Audit all projects</h2>
+            <p>Copy <code>pipelines/audit-ghas-sentinel.yml</code> and <code>scripts/Test-GhasServiceHooks.ps1</code> into an Azure Repos repository, preserving their paths, and create a YAML pipeline. It has no CI/PR trigger; run it manually or add an optional schedule. Create the secret variable <code>GhasAuditPat</code>. Its identity needs organization-wide project visibility, Advanced Security read access, and permission to view service-hook subscriptions in every project, plus Project/Team (<code>vso.project</code>), Code (<code>vso.code</code>), Advanced Security (<code>vso.advsec</code>), and Service Hooks (<code>vso.hooks</code>) read scopes.</p>
+            <p>Run with the <code>webhookUrl</code> parameter set to the Function endpoint <strong>without</strong> <code>?code=</code>. For legacy direct-to-Service-Bus subscriptions, set the namespace (without <code>.servicebus.windows.net</code>) and queue instead; provide both destinations to audit both routes. At least one destination is required. Enablement APIs identify repositories with Code Security or Secret Protection; the audit checks all three events, enabled status, destination and filters. Project-wide and matching repository hooks qualify.</p>
+            <p>The <code>ghas-hook-audit</code> artifact contains credential-free coverage and errors; neither Function keys nor SAS strings are exported. Missing coverage fails by default; <code>failOnFindings=false</code> makes findings warning-only, but API/permission errors still fail. Hidden projects cannot be audited, so verify organization-wide identity visibility. The script is read-only and validates configuration only—not key validity, actual webhook delivery, Service Bus authorization/connectivity or Sentinel ingestion. Review its report before fixing hooks with the setup script.</p>
           </section>
           <nav class="pager" aria-label="Page navigation"><a class="prev" href="getting-started.html"><small>Previous</small><strong>&larr; Getting started</strong></a><a class="next" href="backfill.html"><small>Next</small><strong>Active-alert backfill &rarr;</strong></a></nav>
       </div>

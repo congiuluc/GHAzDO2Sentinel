@@ -359,8 +359,8 @@
             <p class="visual-label">The event route</p>
             <ol class="route">
               <li><span class="number">01</span> Azure DevOps</li>
-              <li><span class="number">02</span> Service Bus</li>
-              <li><span class="number">03</span> Azure Function</li>
+              <li><span class="number">02</span> HTTP Function webhook</li>
+              <li><span class="number">03</span> Service Bus + queue Function</li>
               <li><span class="number">04</span> Microsoft Sentinel</li>
             </ol>
             <p class="visual-foot">A queue connects delivery, processing, and investigation.</p>
@@ -392,8 +392,8 @@
           <h2>From alerts to <em>investigation.</em></h2>
           <p class="intro">Live events and active-alert backfill share one path into Microsoft Sentinel.</p>
           <figure class="architecture infographic-slide">
-            <img src="assets/presentation-architecture.png" alt="Architecture: Azure DevOps service hooks (live alert events) and the backfill tool (active alerts via API) send to the Service Bus ghas queue. An Azure Function with a managed identity normalizes and uploads through the direct DCR and Logs Ingestion API to the GHASAlerts_CL table in Log Analytics, used by the Microsoft Sentinel workbook and the optional analytics rule." width="1536" height="703" decoding="async">
-            <figcaption>Both sources send to the queue; the Function publishes through the DCR to the workspace table used by Sentinel. <a href="architecture.excalidraw" download>Download the editable diagram</a>.</figcaption>
+            <img src="assets/webhook-architecture.svg" alt="Azure DevOps sends HTTPS webhooks to ReceiveGhasAlert, which enqueues with managed identity and returns 202. ProcessGhasAlert consumes the queue and ingests into Sentinel. Backfill sends directly to the same queue." width="1440" height="570" decoding="async">
+            <figcaption>Two Functions in one app: public authenticated ingress, optional private backends. <a href="architecture.excalidraw" download>Download the editable diagram</a>.</figcaption>
           </figure>
         </div>
       </section>
@@ -404,8 +404,16 @@
           <h2>Deliver, retry, <em>investigate.</em></h2>
           <p class="intro">Every queued event follows the same processing path, with explicit outcomes for success and failure.</p>
           <figure class="processing infographic-slide">
-            <img src="assets/presentation-processing-flow.png" alt="Processing flow: 01 Receive from the Service Bus ghas queue, 02 Normalize with privacy settings, 03 Upload through the Logs Ingestion API and DCR. A parsing or upload failure is retried and can be moved to the dead-letter queue; success completes the message. The managed identity has storage, queue receive and DCR publish access; raw events and locations are excluded by default; delivery is at least once, so deduplicate by EventId." width="1493" height="900" loading="lazy" decoding="async">
-            <figcaption>Delivery is at least once. An upload can be repeated after a failure; deduplicate records by <code>EventId</code>. Service-hook send uses a queue SAS or a service connection.</figcaption>
+            <ol class="process-steps">
+              <li><span class="number">01</span><strong>Authenticate and validate</strong><small>Function key, supported event, valid JSON envelope, 192 KiB maximum.</small></li>
+              <li><span class="number">02</span><strong>Enqueue, then acknowledge</strong><small>Managed identity sends to ghas. Event ID becomes MessageId. Only then return HTTP 202.</small></li>
+              <li><span class="number">03</span><strong>Normalize and ingest</strong><small>Queue Function applies privacy settings and uploads through the DCR. Complete the message after success.</small></li>
+            </ol>
+            <div class="process-outcomes">
+              <div class="process-outcome"><strong>Before enqueueing</strong><p>Reject invalid requests. Transient send failures return 503; monitor Azure DevOps delivery history and finite retries.</p></div>
+              <div class="process-outcome"><strong>After enqueueing</strong><p>Retry affected messages on processing failure; dead-letter after the delivery limit. Previously accepted records can be duplicated.</p></div>
+            </div>
+            <figcaption>Delivery is at least once; deduplicate by <code>EventId</code>. The Function identity has both queue send and receive roles. Raw transport payloads stay in the queue; privacy settings apply to Sentinel records.</figcaption>
           </figure>
         </div>
       </section>
