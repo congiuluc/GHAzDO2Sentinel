@@ -14,14 +14,16 @@ Azure DevOps Advanced Security
   -> ProcessGhasAlert (queue Function)
   -> Logs Ingestion API / DCR -> GHASAlerts_CL -> Microsoft Sentinel
 
-Ghas.Sentinel.Backfill -> Service Bus: ghas (unchanged)
+Ghas.Sentinel.Backfill -> ReceiveGhasAlert (HTTP; default)
+  -> Service Bus: ghas
+  (optional compatibility mode: GHAS_INGESTION_MODE=ServiceBus)
 ```
 
 ![Webhook-first architecture](docs/assets/webhook-architecture.svg)
 
 1. Three Advanced Security service-hook events POST JSON to `/api/ghas/events`, protected by a function-scoped key. `ReceiveGhasAlert` validates the event, sends its original envelope to `ghas` using managed identity, and returns `202 Accepted` only after Service Bus accepts it.
 2. `ProcessGhasAlert` consumes the queue with the same user-assigned managed identity and uploads normalized records to `GHASAlerts_CL`.
-3. `Ghas.Sentinel.Backfill` can page through active repository alerts and enqueue deterministic `InitialLoad` messages.
+3. `Ghas.Sentinel.Backfill` pages through active repository alerts and posts deterministic `InitialLoad` messages to the same HTTP Function by default. Direct-to-Service-Bus publishing remains available as a compatibility mode.
 4. The `GitHub Advanced Security alerts` workbook shows alert triage by default; the `Show operational panels` workbook parameter enables Function and Service Bus diagnostics.
 5. An optional Sentinel scheduled rule creates incidents for new or backfilled active secret alerts.
 
@@ -280,20 +282,31 @@ Required process environment variables:
 $env:AZDO_ORG_URL = 'https://dev.azure.com/<organization>'
 $env:AZDO_PROJECT_ID = '<project-id>'
 $env:AZDO_ACCESS_TOKEN = '<pat>'
-$env:SERVICEBUS_FULLY_QUALIFIED_NAMESPACE = '<service-bus-namespace>.servicebus.windows.net'
+$env:GHAS_WEBHOOK_URL = 'https://<function-app>.azurewebsites.net/api/ghas/events'
+$env:GHAS_FUNCTION_KEY = '<dedicated-function-key>'
 ```
 
-Optional values:
+`GHAS_INGESTION_MODE` defaults to `Http`. The key is sent in the `x-functions-key` header, not in the URL. The Function validates and enqueues each deterministic initial-load event; the console app retries transient HTTP failures up to three times after the first attempt and stops on permanent responses.
+
+To retain direct queue publishing, set `GHAS_INGESTION_MODE` to `ServiceBus`; only this mode requires an Azure identity and Service Bus Data Sender:
 
 ```powershell
+$env:GHAS_INGESTION_MODE = 'ServiceBus'
+$env:SERVICEBUS_FULLY_QUALIFIED_NAMESPACE = '<service-bus-namespace>.servicebus.windows.net'
 $env:SERVICEBUS_QUEUE_NAME = 'ghas'
+```
+
+Other optional values:
+
+```powershell
+$env:GHAS_INGESTION_MODE = 'Http' # default
 $env:AZDO_AUTH_SCHEME = 'Basic' # Basic for a PAT; Bearer for an OAuth token
 $env:AZDO_PROJECT_NAME = '<project-name>'
 $env:GHAS_INCLUDE_LOCATIONS = 'false'
 dotnet run --project .\src\Ghas.Sentinel.Backfill
 ```
 
-Authenticate to Azure CLI or another supported `DefaultAzureCredential` source first. The identity running the backfill needs Azure Service Bus Data Sender on the queue. The Azure DevOps token needs access to list repositories and Advanced Security alerts.
+The Azure DevOps token needs access to list repositories and Advanced Security alerts. Backfill sends only active alerts; it does not import closed or dismissed alerts.
 
 ## Privacy and operations
 

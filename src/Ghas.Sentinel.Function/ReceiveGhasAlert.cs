@@ -57,13 +57,24 @@ public sealed class ReceiveGhasAlert(
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("eventType", out var eventType) ||
-                eventType.ValueKind != JsonValueKind.String ||
-                eventType.GetString() is not (
+                eventType.ValueKind != JsonValueKind.String)
+            {
+                throw new InvalidDataException("The webhook requires a supported GHAS event.");
+            }
+
+            var eventTypeName = eventType.GetString();
+            if (eventTypeName is not (
                     "ms.vss-alerts.alert-created-event" or
                     "ms.vss-alerts.alert-state-changed-event" or
-                    "ms.vss-alerts.alert-updated-event"))
+                    "ms.vss-alerts.alert-updated-event" or
+                    "ghas.initial-load"))
             {
-                throw new InvalidDataException("The webhook requires a supported Advanced Security event.");
+                throw new InvalidDataException("The webhook requires a supported GHAS event.");
+            }
+
+            if (eventTypeName == "ghas.initial-load" && !HasActiveInitialLoadState(root))
+            {
+                throw new InvalidDataException("Initial-load events must contain an active alert.");
             }
 
             // Validate with the same rules as the consumer, but preserve the original envelope.
@@ -77,7 +88,7 @@ public sealed class ReceiveGhasAlert(
         catch (Exception exception) when (exception is JsonException or InvalidDataException)
         {
             logger.LogWarning("Rejected invalid GHAS webhook payload.");
-            return Problem(StatusCodes.Status400BadRequest, "A valid Advanced Security alert event is required.");
+            return Problem(StatusCodes.Status400BadRequest, "A valid GHAS alert event is required.");
         }
 
         try
@@ -103,6 +114,13 @@ public sealed class ReceiveGhasAlert(
         logger.LogWarning("Rejected GHAS webhook exceeding the payload size limit.");
         return Problem(StatusCodes.Status413PayloadTooLarge, "The event must not exceed 192 KiB.");
     }
+
+    private static bool HasActiveInitialLoadState(JsonElement root) =>
+        root.TryGetProperty("resource", out var resource) &&
+        resource.ValueKind == JsonValueKind.Object &&
+        resource.TryGetProperty("state", out var state) &&
+        state.ValueKind == JsonValueKind.String &&
+        string.Equals(state.GetString(), "Active", StringComparison.OrdinalIgnoreCase);
 
     private static ObjectResult Problem(int status, string title) => new(new ProblemDetails
     {

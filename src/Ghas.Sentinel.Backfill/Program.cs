@@ -3,12 +3,13 @@ using System.Text;
 using System.Text.Json;
 using Azure.Identity;
 using Azure.Messaging.ServiceBus;
+using Ghas.Sentinel.Backfill;
 using Ghas.Sentinel.Core;
 
 var organizationUrl = RequiredEnvironmentVariable("AZDO_ORG_URL").TrimEnd('/');
 var projectId = RequiredEnvironmentVariable("AZDO_PROJECT_ID");
 var accessToken = RequiredEnvironmentVariable("AZDO_ACCESS_TOKEN");
-var serviceBusNamespace = RequiredEnvironmentVariable("SERVICEBUS_FULLY_QUALIFIED_NAMESPACE");
+var ingestionMode = Environment.GetEnvironmentVariable("GHAS_INGESTION_MODE") ?? "Http";
 var queueName = Environment.GetEnvironmentVariable("SERVICEBUS_QUEUE_NAME") ?? "GHAS";
 var authScheme = Environment.GetEnvironmentVariable("AZDO_AUTH_SCHEME") ?? "Basic";
 var includeLocations = string.Equals(
@@ -16,10 +17,43 @@ var includeLocations = string.Equals(
     "true",
     StringComparison.OrdinalIgnoreCase);
 
+if (!ingestionMode.Equals("Http", StringComparison.OrdinalIgnoreCase) &&
+    !ingestionMode.Equals("ServiceBus", StringComparison.OrdinalIgnoreCase))
+{
+    throw new InvalidOperationException("GHAS_INGESTION_MODE must be either Http or ServiceBus.");
+}
+
 if (authScheme is not ("Basic" or "Bearer"))
 {
     throw new InvalidOperationException("AZDO_AUTH_SCHEME must be either Basic or Bearer.");
 }
+
+using var webhookHttpClient = ingestionMode.Equals("Http", StringComparison.OrdinalIgnoreCase)
+    ? new HttpClient(
+        new HttpClientHandler { AllowAutoRedirect = false })
+        { Timeout = TimeSpan.FromSeconds(30) }
+    : null;
+BackfillWebhookPublisher? webhookPublisher = null;
+if (webhookHttpClient is not null)
+{
+    var webhookUrl = RequiredEnvironmentVariable("GHAS_WEBHOOK_URL");
+    if (!Uri.TryCreate(webhookUrl, UriKind.Absolute, out var webhookEndpoint))
+    {
+        throw new InvalidOperationException("GHAS_WEBHOOK_URL must be an absolute HTTPS ReceiveGhasAlert endpoint.");
+    }
+
+    webhookPublisher = new BackfillWebhookPublisher(
+        webhookHttpClient,
+        webhookEndpoint,
+        RequiredEnvironmentVariable("GHAS_FUNCTION_KEY"));
+}
+
+await using var serviceBusClient = ingestionMode.Equals("ServiceBus", StringComparison.OrdinalIgnoreCase)
+    ? new ServiceBusClient(
+        RequiredEnvironmentVariable("SERVICEBUS_FULLY_QUALIFIED_NAMESPACE"),
+        new DefaultAzureCredential())
+    : null;
+await using var sender = serviceBusClient?.CreateSender(queueName);
 
 var organization = GetOrganizationName(organizationUrl);
 var projectName = Environment.GetEnvironmentVariable("AZDO_PROJECT_NAME") ?? projectId;
@@ -31,9 +65,6 @@ httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
         : accessToken);
 httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-var credential = new DefaultAzureCredential();
-await using var serviceBusClient = new ServiceBusClient(serviceBusNamespace, credential);
-var sender = serviceBusClient.CreateSender(queueName);
 var repositoryCount = 0;
 var alertCount = 0;
 
@@ -57,12 +88,24 @@ await foreach (var repository in GetRepositoriesAsync(httpClient, organizationUr
         var eventId = envelopeDocument.RootElement.GetProperty("id").GetString()
             ?? throw new InvalidDataException("Generated initial-load event is missing its id.");
 
-        var message = new ServiceBusMessage(BinaryData.FromString(envelope))
+        if (webhookPublisher is not null)
         {
-            MessageId = eventId,
-            ContentType = "application/json"
-        };
-        await sender.SendMessageAsync(message);
+            await webhookPublisher.PublishAsync(envelope, eventId);
+        }
+        else if (sender is not null)
+        {
+            var message = new ServiceBusMessage(BinaryData.FromString(envelope))
+            {
+                MessageId = eventId,
+                ContentType = "application/json"
+            };
+            await sender.SendMessageAsync(message);
+        }
+        else
+        {
+            throw new InvalidOperationException("No GHAS event publisher was configured.");
+        }
+
         alertCount++;
     }
 }

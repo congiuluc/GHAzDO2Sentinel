@@ -31,6 +31,46 @@ public sealed class ReceiveGhasAlertTests
         Assert.Equal(cancellation.Token, sender.CancellationToken);
     }
 
+    [Fact]
+    public async Task Run_QueuesInitialLoadEnvelopeWithDeterministicMessageId()
+    {
+        const string payload =
+            """{"id":"initialload-123","eventType":"ghas.initial-load","eventAction":"InitialLoad","resource":{"alertId":1,"repositoryUrl":"https://dev.azure.com/contoso/Security/_git/app","state":"Active"}}""";
+        var sender = new RecordingSender();
+
+        var result = await CreateFunction(sender).Run(CreateRequest(payload), CancellationToken.None);
+
+        Assert.IsType<AcceptedResult>(result);
+        var message = Assert.Single(sender.Messages);
+        Assert.Equal(payload, message.Body.ToString());
+        Assert.Equal("initialload-123", message.MessageId);
+    }
+
+    [Fact]
+    public async Task Run_RejectsInitialLoadEventsThatAreNotActive()
+    {
+        const string activeEvent =
+            """{"id":"initialload-123","eventType":"ghas.initial-load","eventAction":"InitialLoad","resource":{"alertId":1,"repositoryUrl":"https://dev.azure.com/contoso/Security/_git/app","state":"Active"}}""";
+        var sender = new RecordingSender();
+        var function = CreateFunction(sender);
+        var invalidEvents = new[]
+        {
+            activeEvent.Replace("\"Active\"", "\"Dismissed\"", StringComparison.Ordinal),
+            activeEvent.Replace("\"Active\"", "\"Fixed\"", StringComparison.Ordinal),
+            activeEvent.Replace(",\"state\":\"Active\"", string.Empty, StringComparison.Ordinal),
+            activeEvent.Replace("\"Active\"", "1", StringComparison.Ordinal)
+        };
+
+        foreach (var payload in invalidEvents)
+        {
+            AssertProblem(
+                await function.Run(CreateRequest(payload), CancellationToken.None),
+                StatusCodes.Status400BadRequest);
+        }
+
+        Assert.Empty(sender.Messages);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{")]

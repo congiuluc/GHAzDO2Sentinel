@@ -951,7 +951,7 @@ GHASAlerts_CL
 
 Se il messaggio finisce in dead-letter, consulta la tabella **Problemi comuni** qui sopra. A test concluso, i record fittizi restano nella tabella fino alla scadenza della retention; filtrali con `EventId !startswith "manual-test-"` nelle query, se necessario.
 
-> In modalità hub-spoke (§15) il webhook resta pubblico e autenticato. La Function raggiunge il Service Bus privato tramite integrazione VNet; solo backfill e invii diretti necessitano di raggiungibilità della coda.
+> In modalità hub-spoke (§15) il webhook resta pubblico e autenticato. La Function raggiunge il Service Bus privato tramite integrazione VNet. Il backfill usa l'endpoint HTTPS della Function per impostazione predefinita; solo la modalità compatibile `GHAS_INGESTION_MODE=ServiceBus` e gli invii diretti richiedono connettività alla coda.
 
 Per l'importazione iniziale degli alert attivi già esistenti vedi la sezione **Backfill active alerts** del [README](README.md#backfill-active-alerts): richiede l'esecuzione di un'utilità .NET e non è disponibile solo tramite interfaccia grafica.
 
@@ -1103,5 +1103,5 @@ az resource update --ids $funcId --set properties.publicNetworkAccess=Enabled --
 | Identità gestita Function | Azure Service Bus Data Sender | Coda `ghas` |
 | Identità gestita Function | Monitoring Metrics Publisher | DCR |
 | Service principal della service connection (facoltativo) | Azure Service Bus Data Sender | Coda `ghas` |
-| Utente o identità del backfill (facoltativo) | Azure Service Bus Data Sender | Coda `ghas` |
+| Utente o identità del backfill (solo modalità compatibile `ServiceBus`) | Azure Service Bus Data Sender | Coda `ghas` |
 | Operatore che salva segreti (facoltativo) | Key Vault Secrets Officer | Key Vault |

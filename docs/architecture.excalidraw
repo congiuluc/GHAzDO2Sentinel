@@ -28,7 +28,7 @@
     {"id":"webhook-label","type":"text","x":425,"y":205,"width":200,"height":35,"text":"ReceiveGhasAlert (HTTP)","fontSize":14,"fontFamily":2,"strokeColor":"#000000","textAlign":"center","verticalAlign":"middle","containerId":"webhook-box"},
     {"id":"hooks-to-webhook","type":"arrow","x":290,"y":222,"width":130,"height":30,"points":[[0,30],[65,30],[65,0],[130,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
     {"id":"webhook-to-queue","type":"arrow","x":500,"y":250,"width":0,"height":10,"points":[[0,0],[0,10]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
-    {"id":"backfill-to-queue","type":"arrow","x":290,"y":297,"width":130,"height":70,"points":[[0,70],[65,70],[65,0],[130,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
+    {"id":"backfill-to-webhook","type":"arrow","x":290,"y":250,"width":235,"height":117,"points":[[0,117],[65,117],[65,30],[235,30],[235,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
     {"id":"queue-to-function","type":"arrow","x":580,"y":297,"width":70,"height":0,"points":[[0,0],[70,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
     {"id":"function-to-dcr","type":"arrow","x":840,"y":297,"width":100,"height":0,"points":[[0,0],[100,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
     {"id":"dcr-to-table","type":"arrow","x":1080,"y":297,"width":50,"height":0,"points":[[0,0],[50,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
@@ -64,11 +64,11 @@
     {"id":"envelope-box","type":"rectangle","x":650,"y":1060,"width":230,"height":75,"strokeColor":"#0078D4","backgroundColor":"#CFE4FA","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"envelope-label"}]},
     {"id":"envelope-label","type":"text","x":660,"y":1075,"width":210,"height":45,"text":"InitialLoad + EventId","fontSize":16,"fontFamily":2,"strokeColor":"#000000","textAlign":"center","verticalAlign":"middle","containerId":"envelope-box"},
     {"id":"send-box","type":"rectangle","x":1050,"y":1060,"width":280,"height":75,"strokeColor":"#0078D4","backgroundColor":"#CFE4FA","fillStyle":"solid","strokeWidth":2,"roundness":{"type":3},"boundElements":[{"type":"text","id":"send-label"}]},
-    {"id":"send-label","type":"text","x":1060,"y":1075,"width":260,"height":45,"text":"Send to ghas queue","fontSize":18,"fontFamily":2,"strokeColor":"#000000","textAlign":"center","verticalAlign":"middle","containerId":"send-box"},
+    {"id":"send-label","type":"text","x":1060,"y":1075,"width":260,"height":45,"text":"POST ReceiveGhasAlert","fontSize":18,"fontFamily":2,"strokeColor":"#000000","textAlign":"center","verticalAlign":"middle","containerId":"send-box"},
     {"id":"repositories-to-alerts","type":"arrow","x":280,"y":1097,"width":70,"height":0,"points":[[0,0],[70,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
     {"id":"alerts-to-envelope","type":"arrow","x":580,"y":1097,"width":70,"height":0,"points":[[0,0],[70,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
-    {"id":"envelope-to-send","type":"arrow","x":880,"y":1097,"width":170,"height":0,"points":[[0,0],[170,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
-    {"id":"initial-note","type":"text","x":50,"y":1165,"width":1250,"height":35,"text":"Only active alerts are selected; initial events use deterministic IDs.","fontSize":14,"fontFamily":2,"strokeColor":"#000000","textAlign":"left","verticalAlign":"top"}
+    {"id":"envelope-to-webhook","type":"arrow","x":880,"y":1097,"width":170,"height":0,"points":[[0,0],[170,0]],"strokeColor":"#0078D4","strokeWidth":2,"endArrowhead":"arrow"},
+    {"id":"initial-note","type":"text","x":50,"y":1165,"width":1250,"height":35,"text":"HTTP by default; direct Service Bus mode remains for compatibility. Deterministic IDs support retries.","fontSize":14,"fontFamily":2,"strokeColor":"#000000","textAlign":"left","verticalAlign":"top"}
   ],
   "appState": {
     "viewBackgroundColor": "#ffffff"

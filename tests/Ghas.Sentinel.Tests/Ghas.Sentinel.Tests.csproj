@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Ghas.Sentinel.Backfill\Ghas.Sentinel.Backfill.csproj" />
     <ProjectReference Include="..\..\src\Ghas.Sentinel.Core\Ghas.Sentinel.Core.csproj" />
     <ProjectReference Include="..\..\src\Ghas.Sentinel.Function\Ghas_Sentinel_Function.csproj" />
   </ItemGroup>

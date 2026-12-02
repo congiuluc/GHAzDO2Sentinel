@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="570" viewBox="0 0 1440 570" role="img" aria-labelledby="title description">
   <title id="title">Azure DevOps webhook to Microsoft Sentinel</title>
-  <desc id="description">Azure DevOps sends a key-authenticated HTTPS webhook to ReceiveGhasAlert. The Function validates and enqueues the original event, then returns 202. ProcessGhasAlert reads the queue, normalizes and ingests through the DCR into Sentinel. Backfill sends directly to the same queue. Managed identity authorizes queue send, receive and ingestion. Public Function ingress can connect to private backends.</desc>
+  <desc id="description">Azure DevOps and the backfill tool send key-authenticated HTTPS requests to ReceiveGhasAlert. The Function validates and enqueues live or initial-load events, then returns 202. ProcessGhasAlert reads the queue, normalizes and ingests through the DCR into Sentinel. Backfill uses deterministic event IDs and bounded retries. Managed identity authorizes queue send, receive and ingestion. Public Function ingress can connect to private backends.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
       <path d="M0,0 L0,6 L9,3 z" fill="#0078d4"/>
@@ -43,10 +43,11 @@
   <text x="320" y="330" class="detail">Managed identity: queue Data Sender + Data Receiver, DCR publishing</text>
   <rect class="node" x="30" y="390" width="200" height="80" rx="10"/>
   <text x="50" y="425" class="label">Active-alert backfill</text>
-  <text x="50" y="450" class="detail">Direct queue send</text>
-  <path class="flow" d="M230 430 H270 V285 H620 V260"/>
+  <text x="50" y="450" class="detail">HTTP + Function key</text>
+  <path class="flow" d="M230 430 H270 V280 H430 V260"/>
+  <text x="275" y="370" class="detail">InitialLoad</text>
   <text x="750" y="415" class="detail">Queue failures: retry / dead-letter</text>
   <text x="750" y="445" class="detail">At least once: deduplicate by EventId</text>
   <text x="35" y="515" class="detail">Hybrid networking: public key-authenticated Function HTTPS ingress; optional private Service Bus, storage and Monitor.</text>
-  <text x="35" y="545" class="detail">Legacy direct Service Bus hooks remain supported; never enable both routes for the same project event.</text>
+  <text x="35" y="545" class="detail">Backfill defaults to HTTP; direct Service Bus mode remains available for compatibility.</text>
 </svg>

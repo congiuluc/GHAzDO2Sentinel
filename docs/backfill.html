@@ -41,14 +41,15 @@
 
           <section class="content-section" id="backfill">
             <h2>Backfill active alerts</h2>
-            <p class="lead">The backfill utility lists project repositories, follows alert continuation tokens, and enqueues returned alerts whose state is <code>Active</code>. Closed and dismissed alerts are not imported.</p>
+            <p class="lead">The backfill utility lists project repositories, follows alert continuation tokens, and posts returned alerts whose state is <code>Active</code> to the HTTP Function by default. Closed and dismissed alerts are not imported.</p>
             <pre tabindex="0" role="region" aria-label="Backfill configuration"><code>$env:AZDO_ORG_URL = 'https://dev.azure.com/&lt;organization&gt;'
 $env:AZDO_PROJECT_ID = '&lt;project-id&gt;'
 $env:AZDO_ACCESS_TOKEN = '&lt;pat&gt;'
-$env:SERVICEBUS_FULLY_QUALIFIED_NAMESPACE = '&lt;namespace&gt;.servicebus.windows.net'
-$env:SERVICEBUS_QUEUE_NAME = 'ghas'
+$env:GHAS_WEBHOOK_URL = 'https://&lt;function-app&gt;.azurewebsites.net/api/ghas/events'
+$env:GHAS_FUNCTION_KEY = '&lt;dedicated-function-key&gt;'
 dotnet run --project .\src\Ghas.Sentinel.Backfill</code></pre>
-            <p>The backfill uses <code>DefaultAzureCredential</code>. The selected Azure identity needs Azure Service Bus Data Sender on the queue, and the Azure DevOps token needs access to list repositories and Advanced Security alerts. Initial-load events use deterministic IDs.</p>
+            <p>Provide the key separately from the URL; the app sends it in the <code>x-functions-key</code> header. The Function validates and enqueues each deterministic initial-load event, then <code>ProcessGhasAlert</code> ingests it through the existing pipeline. HTTP mode retries transient failures up to three times after the first attempt; <code>202 Accepted</code> means queued, not yet ingested.</p>
+            <p>To preserve direct queue publishing, set <code>GHAS_INGESTION_MODE=ServiceBus</code> and configure <code>SERVICEBUS_FULLY_QUALIFIED_NAMESPACE</code> (and optionally <code>SERVICEBUS_QUEUE_NAME</code>). This mode uses <code>DefaultAzureCredential</code> and requires Service Bus Data Sender and network access to the namespace. The Azure DevOps token needs access to list repositories and Advanced Security alerts in either mode.</p>
           </section>
           <nav class="pager" aria-label="Page navigation"><a class="prev" href="service-hooks.html"><small>Previous</small><strong>&larr; Service hooks</strong></a><a class="next" href="operations.html"><small>Next</small><strong>Operations &rarr;</strong></a></nav>
       </div>
