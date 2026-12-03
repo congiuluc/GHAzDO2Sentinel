@@ -7,11 +7,11 @@ parameters:
     type: string
     default: ' '
   - name: namespaceName
-    displayName: Legacy direct Service Bus namespace (without suffix); leave blank for webhook-only
+    displayName: Service Bus delivery-mode namespace (without suffix); leave blank for webhook-only
     type: string
     default: ' '
   - name: queueName
-    displayName: Legacy direct Service Bus queue
+    displayName: Service Bus delivery-mode queue
     type: string
     default: ghas
   - name: failOnFindings

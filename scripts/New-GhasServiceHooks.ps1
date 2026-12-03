@@ -10,9 +10,9 @@ param(
 
     [string] $QueueName,
 
-    [Parameter(Mandatory)]
+    # Webhook (default) posts to the Function; Sas and ServiceConnection send directly to Service Bus.
     [ValidateSet('Webhook', 'Sas', 'ServiceConnection')]
-    [string] $AuthenticationMode,
+    [string] $AuthenticationMode = 'Webhook',
 
     [uri] $WebhookUrl,
 

@@ -30,3 +30,6 @@
 /infra/workspace.json
 /infra/modules/**/*.json
 /infra/private-network.example.json
+
+# Backfill environment-specific settings may contain secrets
+src/Ghas.Sentinel.Backfill/appsettings.*.json

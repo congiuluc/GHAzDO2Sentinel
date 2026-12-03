@@ -59,15 +59,25 @@ param privateNetwork {
   @minLength(1)
   monitorPrivateLinkScopeResourceId: string
   privateDnsZoneResourceIds: privateDnsZones
-  @description('Legacy direct-to-queue hooks only. Exposes authenticated Service Bus public access; Function webhooks do not need this exception.')
+  @description('ServiceBus service-hook delivery mode only. Exposes authenticated Service Bus public access; Function webhooks do not need this exception.')
   allowPublicServiceBusAccess: bool?
 }?
 
 @description('Create dedicated private connectivity for storage and Key Vault only. Service Bus, Monitor and Function ingress remain public. Existing hub-spoke settings take precedence.')
 param privateDataNetwork bool = false
 
-@description('Enable Service Bus SAS authentication for legacy direct service hooks. The Function webhook uses managed identity and does not require SAS.')
+@description('How Azure DevOps service hooks deliver GHAS events. Webhook (default) posts to the ReceiveGhasAlert Function; ServiceBus sends directly to the queue with the Azure Service Bus consumer.')
+@allowed([
+  'Webhook'
+  'ServiceBus'
+])
+param serviceHookDeliveryMode string = 'Webhook'
+
+@description('ServiceBus delivery mode only: enable SAS authentication and the queue-scoped sendOnly rule. Set false to use an Azure DevOps service connection instead. Ignored in Webhook mode, where SAS is always disabled.')
 param serviceBusSasEnabled bool = true
+
+var serviceBusServiceHooksEnabled = serviceHookDeliveryMode == 'ServiceBus'
+var serviceBusSasAuthenticationEnabled = serviceBusServiceHooksEnabled && serviceBusSasEnabled
 
 var privateNetworkingEnabled = privateNetwork != null
 var dedicatedPrivateDataNetworkEnabled = privateDataNetwork && !privateNetworkingEnabled
@@ -168,7 +178,7 @@ module serviceBusNamespace './modules/messaging/service-bus-namespace.bicep' = {
     location: location
     privateNetworkingEnabled: privateNetworkingEnabled
     allowPublicAccess: !privateNetworkingEnabled || (privateNetwork.?allowPublicServiceBusAccess ?? false)
-    enableSasAuthentication: serviceBusSasEnabled
+    enableSasAuthentication: serviceBusSasAuthenticationEnabled
   }
 }
 
@@ -177,6 +187,7 @@ module serviceBusQueue './modules/messaging/service-bus-queue.bicep' = {
   params: {
     namespaceName: serviceBusNamespace.outputs.namespaceName
     queueName: queueName
+    createSendAuthorizationRule: serviceBusSasAuthenticationEnabled
   }
 }
 
@@ -362,6 +373,7 @@ output webhookUrl string = functionApp.outputs.webhookUrl
 output serviceBusNamespace string = serviceBusNamespace.outputs.namespaceName
 output serviceBusQueueName string = serviceBusQueue.outputs.queueName
 output serviceBusSendAuthorizationRule string = serviceBusQueue.outputs.sendAuthorizationRule
+output serviceHookDeliveryMode string = serviceHookDeliveryMode
 output keyVaultName string = keyVault.outputs.vaultName
 output managedIdentityClientId string = identity.outputs.clientId
 output workspaceResourceId string = workspace.outputs.workspaceId

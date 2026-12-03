@@ -429,10 +429,10 @@
           <div class="visual">
             <p class="visual-label">Backfill sequence</p>
             <ol class="sequence">
-              <li class="sequence-item"><span class="number" aria-hidden="true">01</span><div><h3>Discover repositories</h3><p>List repositories in the selected project.</p></div></li>
-              <li class="sequence-item"><span class="number" aria-hidden="true">02</span><div><h3>Page active alerts</h3><p>Follow continuation tokens; omit closed and dismissed alerts.</p></div></li>
+              <li class="sequence-item"><span class="number" aria-hidden="true">01</span><div><h3>Discover GHAS repositories</h3><p>Keep enabled repositories with Code Security or Secret Protection.</p></div></li>
+              <li class="sequence-item"><span class="number" aria-hidden="true">02</span><div><h3>Page active alerts</h3><p>Follow continuation tokens; retry throttling; omit closed and dismissed alerts.</p></div></li>
               <li class="sequence-item"><span class="number" aria-hidden="true">03</span><div><h3>Prepare initial events</h3><p>Build selected alert fields and deterministic event IDs.</p></div></li>
-              <li class="sequence-item"><span class="number" aria-hidden="true">04</span><div><h3>Send to the ghas queue</h3><p>The same Function processes the initial-load events.</p></div></li>
+              <li class="sequence-item"><span class="number" aria-hidden="true">04</span><div><h3>Post to the webhook</h3><p>ReceiveGhasAlert enqueues them; the same Function processes the initial-load events.</p></div></li>
             </ol>
           </div>
         </div>
@@ -470,7 +470,7 @@
           <div class="next-steps">
             <article class="tile"><span class="number">01</span><h3>Choose targets</h3><p>Identify the application subscription and existing Sentinel workspace.</p></article>
             <article class="tile"><span class="number">02</span><h3>Provision</h3><p>Review permissions and configuration, then run <code>azd up</code> when approved.</p></article>
-            <article class="tile"><span class="number">03</span><h3>Connect and monitor</h3><p>Set up service hooks, optionally backfill active alerts, and watch queue health.</p></article>
+            <article class="tile"><span class="number">03</span><h3>Connect and monitor</h3><p>Create webhooks for every GHAS-enabled project with the pipeline (Service Bus optional), optionally backfill active alerts, and watch queue health.</p></article>
           </div>
           <a class="button" href="getting-started.html#deploy">Read the deployment guide <span aria-hidden="true">&rarr;</span></a>
           <p class="footnote">This presentation is static; viewing it makes no Azure or Azure DevOps changes.</p>

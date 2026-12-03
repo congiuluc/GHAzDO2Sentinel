@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="600" viewBox="0 0 1440 600" role="img" aria-labelledby="title description">
+  <title id="title">Organization-wide service hook automation</title>
+  <desc id="description">The create-ghas-service-hooks pipeline lists all projects, reads the Advanced Security enablement API, and skips projects without Code Security or Secret Protection. For the rest it checks the three alert subscriptions. Compliant projects are skipped, missing hooks are reported in dry run or created with New-GhasServiceHooks.ps1, and conflicting subscriptions are reported as Failed and left unchanged. A credential-free JSON report is published. The audit-ghas-sentinel pipeline then verifies coverage read-only.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#0078d4"/>
+    </marker>
+    <style>
+      text { font-family: Segoe UI, Arial, sans-serif; fill: #172b4d; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .sub { font-size: 17px; fill: #526170; }
+      .label { font-size: 18px; font-weight: 600; }
+      .detail { font-size: 15px; fill: #3d4b5a; }
+      .status { font-size: 16px; font-weight: 700; }
+      .node { fill: #cfe4fa; stroke: #0078d4; stroke-width: 2; }
+      .decision { fill: #ffffff; stroke: #0078d4; stroke-width: 2; }
+      .ok { fill: #e3f4e8; stroke: #2e8b57; stroke-width: 2; }
+      .warn { fill: #fff4e0; stroke: #c77700; stroke-width: 2; }
+      .bad { fill: #fde7e9; stroke: #c4314b; stroke-width: 2; }
+      .muted { fill: #f0f2f5; stroke: #8397a7; stroke-width: 2; }
+      .flow { fill: none; stroke: #0078d4; stroke-width: 2.5; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1440" height="600" rx="16" fill="#ffffff"/>
+  <text x="40" y="58" class="heading">Create and audit hooks for every GHAS-enabled project</text>
+  <text x="40" y="88" class="sub">pipelines/create-ghas-service-hooks.yml → scripts/Sync-GhasServiceHooks.ps1 → scripts/New-GhasServiceHooks.ps1</text>
+
+  <rect class="node" x="40" y="140" width="220" height="100" rx="12"/>
+  <text x="60" y="178" class="label">List projects</text>
+  <text x="60" y="206" class="detail">all wellFormed, paged;</text>
+  <text x="60" y="226" class="detail">optional project filter</text>
+  <path class="flow" d="M260 190 H310"/>
+
+  <polygon class="decision" points="420,130 530,190 420,250 310,190"/>
+  <text x="372" y="186" class="label">GHAS on?</text>
+  <text x="352" y="208" class="detail">enablement API</text>
+  <path class="flow" d="M420 250 V330"/>
+  <text x="430" y="296" class="detail">no</text>
+  <rect class="muted" x="330" y="330" width="180" height="70" rx="10"/>
+  <text x="350" y="372" class="status">GhasDisabled</text>
+  <path class="flow" d="M530 190 H590"/>
+  <text x="540" y="178" class="detail">yes</text>
+
+  <polygon class="decision" points="720,130 850,190 720,250 590,190"/>
+  <text x="652" y="186" class="label">3 hooks exist?</text>
+  <text x="650" y="208" class="detail">created · state · updated</text>
+  <path class="flow" d="M720 250 V330"/>
+  <text x="730" y="296" class="detail">yes</text>
+  <rect class="ok" x="610" y="330" width="220" height="70" rx="10"/>
+  <text x="630" y="372" class="status">AlreadyConfigured</text>
+  <path class="flow" d="M850 190 H910"/>
+  <text x="858" y="178" class="detail">missing</text>
+
+  <polygon class="decision" points="1020,130 1130,190 1020,250 910,190"/>
+  <text x="975" y="194" class="label">dryRun?</text>
+  <path class="flow" d="M1020 250 V330"/>
+  <text x="1030" y="296" class="detail">true (default)</text>
+  <rect class="warn" x="920" y="330" width="200" height="70" rx="10"/>
+  <text x="940" y="372" class="status">WouldCreate</text>
+  <path class="flow" d="M1130 190 H1180"/>
+  <text x="1134" y="178" class="detail">false</text>
+
+  <rect class="node" x="1180" y="140" width="220" height="100" rx="12"/>
+  <text x="1200" y="176" class="label">New-GhasService</text>
+  <text x="1200" y="198" class="label">Hooks.ps1</text>
+  <text x="1200" y="224" class="detail">preflight, then create</text>
+  <path class="flow" d="M1250 240 V330"/>
+  <path class="flow" d="M1340 240 V330"/>
+  <rect class="ok" x="1170" y="330" width="110" height="70" rx="10"/>
+  <text x="1188" y="372" class="status">Created</text>
+  <rect class="bad" x="1290" y="330" width="110" height="70" rx="10"/>
+  <text x="1310" y="372" class="status">Failed</text>
+
+  <rect x="40" y="440" width="1360" height="130" rx="14" fill="#f3f8fd" stroke="#cfe4fa" stroke-width="2"/>
+  <text x="65" y="478" class="label">Guardrails</text>
+  <text x="65" y="508" class="detail">• Webhook is the default mode; ServiceBus uses a service connection</text>
+  <text x="65" y="532" class="detail">• Existing subscriptions are never overwritten; conflicts become Failed</text>
+  <text x="65" y="556" class="detail">• The run fails after processing every project if any project failed</text>
+  <text x="760" y="478" class="label">Then verify</text>
+  <text x="760" y="508" class="detail">• Artifact ghas-hook-sync: credential-free JSON report</text>
+  <text x="760" y="532" class="detail">• Run audit-ghas-sentinel.yml (read-only) to confirm coverage</text>
+  <text x="760" y="556" class="detail">• Secrets: GhasHookPat, GhasWebhookFunctionKey</text>
+</svg>

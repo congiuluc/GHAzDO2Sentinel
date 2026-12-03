@@ -41,15 +41,23 @@
 
           <section class="content-section" id="backfill">
             <h2>Backfill active alerts</h2>
-            <p class="lead">The backfill utility lists project repositories, follows alert continuation tokens, and posts returned alerts whose state is <code>Active</code> to the HTTP Function by default. Closed and dismissed alerts are not imported.</p>
+            <p class="lead">The backfill utility reads Advanced Security enablement for the project, keeps enabled repositories with Code Security or Secret Protection turned on, follows alert continuation tokens, and posts returned alerts whose state is <code>Active</code> to the HTTP Function by default. Closed and dismissed alerts are not imported.</p>
+            <figure class="infographic">
+              <a href="assets/backfill-flow.svg"><img src="assets/backfill-flow.svg" alt="Backfill steps: find GHAS-enabled repositories, page active alerts, build allowlisted initial-load envelopes with deterministic IDs, and POST them to ReceiveGhasAlert with the x-functions-key header; optional direct Service Bus mode. Reads and posts retry 408, 429 and 5xx; Ctrl+C cancels; reruns are safe." width="1440" height="580" loading="lazy" decoding="async"></a>
+              <figcaption>Backfill reuses the live pipeline, so no extra Azure resources are needed.</figcaption>
+            </figure>
+            <p>Configure it with <code>appsettings.json</code> (non-secret defaults, copied next to the executable), an optional <code>appsettings.{DOTNET_ENVIRONMENT}.json</code>, .NET user secrets, environment variables or <code>--NAME value</code> arguments; later sources override earlier ones. Keep <code>AZDO_ACCESS_TOKEN</code> and <code>GHAS_FUNCTION_KEY</code> in user secrets or environment variables:</p>
+            <pre tabindex="0" role="region" aria-label="Backfill user secrets"><code>dotnet user-secrets set AZDO_ACCESS_TOKEN '&lt;pat-or-oauth-token&gt;' --project .\src\Ghas.Sentinel.Backfill
+dotnet user-secrets set GHAS_FUNCTION_KEY '&lt;dedicated-function-key&gt;' --project .\src\Ghas.Sentinel.Backfill</code></pre>
+            <p>Or set everything as environment variables:</p>
             <pre tabindex="0" role="region" aria-label="Backfill configuration"><code>$env:AZDO_ORG_URL = 'https://dev.azure.com/&lt;organization&gt;'
 $env:AZDO_PROJECT_ID = '&lt;project-id&gt;'
 $env:AZDO_ACCESS_TOKEN = '&lt;pat&gt;'
 $env:GHAS_WEBHOOK_URL = 'https://&lt;function-app&gt;.azurewebsites.net/api/ghas/events'
 $env:GHAS_FUNCTION_KEY = '&lt;dedicated-function-key&gt;'
 dotnet run --project .\src\Ghas.Sentinel.Backfill</code></pre>
-            <p>Provide the key separately from the URL; the app sends it in the <code>x-functions-key</code> header. The Function validates and enqueues each deterministic initial-load event, then <code>ProcessGhasAlert</code> ingests it through the existing pipeline. HTTP mode retries transient failures up to three times after the first attempt; <code>202 Accepted</code> means queued, not yet ingested.</p>
-            <p>To preserve direct queue publishing, set <code>GHAS_INGESTION_MODE=ServiceBus</code> and configure <code>SERVICEBUS_FULLY_QUALIFIED_NAMESPACE</code> (and optionally <code>SERVICEBUS_QUEUE_NAME</code>). This mode uses <code>DefaultAzureCredential</code> and requires Service Bus Data Sender and network access to the namespace. The Azure DevOps token needs access to list repositories and Advanced Security alerts in either mode.</p>
+            <p>Provide the key separately from the URL; the app sends it in the <code>x-functions-key</code> header. The Function validates and enqueues each deterministic initial-load event, then <code>ProcessGhasAlert</code> ingests it through the existing pipeline. HTTP mode retries transient failures up to three times after the first attempt; <code>202 Accepted</code> means queued, not yet ingested. Azure DevOps reads are retried on 408, 429 and 5xx (honouring <code>Retry-After</code>), disabled repositories and repositories without Advanced Security are skipped, and Ctrl+C cancels the run cleanly.</p>
+            <p>To preserve direct queue publishing, set <code>GHAS_INGESTION_MODE=ServiceBus</code> and configure <code>SERVICEBUS_FULLY_QUALIFIED_NAMESPACE</code> (and optionally <code>SERVICEBUS_QUEUE_NAME</code>, default <code>ghas</code>). This mode uses <code>DefaultAzureCredential</code> and requires Service Bus Data Sender and network access to the namespace. The Azure DevOps token needs Code read (<code>vso.code</code>) and Advanced Security read (<code>vso.advsec</code>) in either mode.</p>
           </section>
           <nav class="pager" aria-label="Page navigation"><a class="prev" href="service-hooks.html"><small>Previous</small><strong>&larr; Service hooks</strong></a><a class="next" href="operations.html"><small>Next</small><strong>Operations &rarr;</strong></a></nav>
       </div>

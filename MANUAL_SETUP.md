@@ -107,7 +107,7 @@ Se è consentito usare un modello ARM dal portale, puoi creare quasi tutto con u
 
 1. Rigenera `infra/main.json` dal Bicep corrente: in Visual Studio Code, con l'estensione **Bicep**, fai clic destro su `infra/main.bicep` > **Build ARM Template**. Il file `infra/main.json` presente nel repository potrebbe non essere allineato al Bicep.
 2. Nel portale Azure cerca **Deploy a custom template** (Distribuisci un modello personalizzato) > **Build your own template in the editor** > **Load file** > seleziona `infra/main.json` > **Save**.
-3. Seleziona sottoscrizione e gruppo di risorse applicativo, quindi compila i parametri: `environmentName`, `workspaceSubscriptionId`, `workspaceResourceGroup`, `workspaceName`, `workspaceRegion`, `enableAnalyticsRule` (`true` o `false`). Lascia `privateNetwork` vuoto per la distribuzione pubblica.
+3. Seleziona sottoscrizione e gruppo di risorse applicativo, quindi compila i parametri: `environmentName`, `workspaceSubscriptionId`, `workspaceResourceGroup`, `workspaceName`, `workspaceRegion`, `enableAnalyticsRule` (`true` o `false`). Lascia `privateNetwork` vuoto per la distribuzione pubblica. Lascia `serviceHookDeliveryMode` su `Webhook` (predefinito) oppure imposta `ServiceBus` per usare i service hook Azure Service Bus diretti alla coda (§13.2–13.3); solo in quest'ultimo caso `serviceBusSasEnabled` abilita SAS e il criterio `sendOnly`.
 4. **Review + create** > **Create**. Al termine, apri la distribuzione > **Outputs** per leggere i nomi delle risorse.
 
 Il resto di questa guida descrive la procedura completamente manuale, risorsa per risorsa.
@@ -121,6 +121,7 @@ Usa direttamente `infra/main.bicep`, senza dover rigenerare `main.json`. Crea pr
 az deployment group create -g $rg --template-file infra/main.bicep `
   --parameters environmentName=prod workspaceSubscriptionId=$wsSub workspaceResourceGroup=$wsRg `
                workspaceName=$wsName workspaceRegion=$wsLocation enableAnalyticsRule=true `
+               serviceHookDeliveryMode=Webhook `
   --query properties.outputs
 ```
 
@@ -254,7 +255,7 @@ Portale > **Service Bus** > **+ Create**:
 | --- | --- | --- |
 | Basics | Pricing tier | **Standard** (Premium solo per la rete privata, vedi [passaggio 15](#15-rete-privata-hub--spoke-facoltativa)) |
 | Advanced | Minimum TLS version | 1.2 |
-| Advanced | Local Authentication | **Enabled** (necessario per la modalità SAS dei service hook) |
+| Advanced | Local Authentication | **Disabled** con il webhook predefinito; **Enabled** solo per i service hook Azure Service Bus in modalità SAS |
 | Networking | Connectivity method | Public access |
 
 **Review + create** > **Create**.
@@ -275,7 +276,9 @@ Namespace > **Entities** > **Queues** > **+ Queue**:
 
 > Il rilevamento dei duplicati può essere impostato **solo alla creazione** della coda.
 
-### 6.3 Criterio SAS di sola invio (solo modalità SAS)
+### 6.3 Criterio SAS di sola invio (solo service hook Azure Service Bus con SAS)
+
+Salta questo passaggio se usi il webhook predefinito (§13.1).
 
 1. Apri la coda `ghas` > **Settings** > **Shared access policies** > **+ Add**.
 2. Nome: `sendOnly`; seleziona **solo Send**; **Create**.
@@ -299,14 +302,16 @@ Ripeti l'assegnazione con **Azure Service Bus Data Sender** sulla stessa coda: l
 ### Alternativa con Azure CLI
 
 ```powershell
+# Webhook predefinito: SAS disabilitata. Usa --disable-local-auth false solo per i service hook Service Bus con SAS.
 az servicebus namespace create -g $rg -n $sb -l $location --sku Standard `
-  --min-tls 1.2 --disable-local-auth false --public-network-access Enabled
+  --min-tls 1.2 --disable-local-auth true --public-network-access Enabled
 
 az servicebus queue create -g $rg --namespace-name $sb -n $queue `
   --max-delivery-count 10 --default-message-time-to-live P14D --lock-duration PT5M `
   --enable-dead-lettering-on-message-expiration true `
   --enable-duplicate-detection true --duplicate-detection-history-time-window PT10M
 
+# Solo per i service hook Azure Service Bus con SAS
 az servicebus queue authorization-rule create -g $rg --namespace-name $sb --queue-name $queue `
   -n sendOnly --rights Send
 
@@ -758,7 +763,7 @@ Remove-Item rule.json
 
 Crea **tre sottoscrizioni** per ciascun progetto, una per ogni evento Advanced Security.
 
-Il percorso principale è **Azure DevOps > webhook HTTPS > ReceiveGhasAlert > coda ghas > ProcessGhasAlert > Sentinel**. Le due Function sono nella stessa Function App; l'invio diretto a Service Bus rimane disponibile come modalità precedente, non da attivare contemporaneamente al webhook per gli stessi eventi.
+Il percorso predefinito è **Azure DevOps > webhook HTTPS > ReceiveGhasAlert > coda ghas > ProcessGhasAlert > Sentinel**. Le due Function sono nella stessa Function App. In alternativa, puoi usare i service hook **Azure Service Bus** che inviano direttamente alla coda (§13.2–13.3): distribuisci l'infrastruttura con `serviceHookDeliveryMode=ServiceBus` (`azd env set SERVICE_HOOK_DELIVERY_MODE ServiceBus`) e non attivarli contemporaneamente al webhook per gli stessi eventi.
 
 | Evento nella UI | Event ID |
 | --- | --- |
@@ -772,7 +777,7 @@ La Function elabora fino a 100 messaggi Service Bus per invocazione; ogni messag
 
 Microsoft annuncia anche un evento per l'aggiornamento della validità dei secret, ma il suo ID e il payload del service hook non sono stati verificati. Non è ancora configurato dallo script né supportato come aggiornamento di validità.
 
-### 13.1 Webhook HTTP (consigliato)
+### 13.1 Webhook HTTP (predefinito)
 
 1. Pubblica il codice aggiornato e assegna all'identità gestita **Data Sender** e **Data Receiver** sulla coda (§6.4).
 2. Function App > **Functions** > **ReceiveGhasAlert** > **Function keys** > crea una chiave dedicata `azure-devops`. Usa una chiave della singola Function, non una chiave host o master.
@@ -787,15 +792,15 @@ L'ID evento diventa il `MessageId`, così la coda può sopprimere duplicati entr
 
 **Migrazione:** verifica prima il webhook, poi sostituisci esplicitamente le sottoscrizioni dirette durante un cutover controllato. Lo script non sovrascrive né elimina sottoscrizioni e blocca percorsi concorrenti/destinazioni differenti. Conserva la configurazione precedente in modo sicuro per rollback; il backfill recupera gli alert attivi, non le transizioni storiche perse. Per ruotare la chiave, creane una seconda, aggiorna le tre sottoscrizioni, verifica le consegne e solo dopo revoca la precedente.
 
-### 13.2 Modalità precedente: service connection invece della SAS
+### 13.2 Alternativa Azure Service Bus: service connection invece della SAS
 
-Se non vuoi usare una chiave SAS:
+Con `serviceHookDeliveryMode=ServiceBus` imposta anche `serviceBusSasEnabled=false` (`azd env set SERVICEBUS_SAS_ENABLED false`) se non vuoi usare una chiave SAS:
 
 1. Azure DevOps > **Project settings** > **Service connections** > **New service connection** > **Azure Resource Manager** > **Workload identity federation (automatic)** oppure **(manual)**.
 2. Completa la creazione e annota il service principal associato (**Manage App registration**/**Manage service connection roles**).
 3. Nel portale Azure, sulla coda `ghas` > **Access control (IAM)** > assegna **Azure Service Bus Data Sender** al service principal.
 
-### 13.3 Modalità precedente: sottoscrizioni dirette a Service Bus
+### 13.3 Alternativa Azure Service Bus: sottoscrizioni dirette alla coda
 
 Per ciascuno dei tre eventi:
 
@@ -816,14 +821,14 @@ Per ciascuno dei tre eventi:
 
 ### Alternativa con Azure CLI
 
-Lo script `scripts/New-GhasServiceHooks.ps1` supporta `Webhook`, `Sas` e `ServiceConnection`. Controlla tutti e tre gli eventi prima di creare sottoscrizioni e si ferma se trova percorsi duplicati/concorrenti, credenziali o impostazioni differenti. Richiede un PAT con permessi di gestione dei service hook nella variabile `AZDO_ACCESS_TOKEN`.
+Lo script `scripts/New-GhasServiceHooks.ps1` supporta `Webhook` (predefinito se `-AuthenticationMode` è omesso), `Sas` e `ServiceConnection`. Controlla tutti e tre gli eventi prima di creare sottoscrizioni e si ferma se trova percorsi duplicati/concorrenti, credenziali o impostazioni differenti. Richiede un PAT con permessi di gestione dei service hook nella variabile `AZDO_ACCESS_TOKEN`.
 
 ```powershell
 $env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
 $env:GHAS_WEBHOOK_FUNCTION_KEY = Read-Host 'Chiave ReceiveGhasAlert' -MaskInput
 
 .\scripts\New-GhasServiceHooks.ps1 -OrganizationUrl 'https://dev.azure.com/<organizzazione>' `
-  -ProjectId '<id-progetto>' -AuthenticationMode Webhook `
+  -ProjectId '<id-progetto>' `
   -WebhookUrl "https://$func.azurewebsites.net/api/ghas/events"
 
 Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_WEBHOOK_FUNCTION_KEY
@@ -831,7 +836,7 @@ Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_WEBHOOK_FUNCTION_KEY
 
 Il parametro `WebhookUrl` non deve contenere query string: lo script aggiunge `?code=...` usando la chiave d'ambiente e non la stampa. Tratta l'URL salvato nella sottoscrizione come un segreto e limita l'accesso amministrativo.
 
-Per mantenere il percorso precedente, usa invece:
+Per usare invece i service hook Azure Service Bus (infrastruttura con `serviceHookDeliveryMode=ServiceBus`):
 
 ```powershell
 $env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
@@ -858,10 +863,21 @@ Il repository include `pipelines/audit-ghas-sentinel.yml` e `scripts/Test-GhasSe
 
 1. Copia entrambi i file in un repository Azure Repos mantenendo i percorsi, quindi crea una pipeline YAML. La pipeline non ha trigger CI/PR e va avviata manualmente; la pianificazione periodica è facoltativa.
 2. Crea la variabile segreta `GhasAuditPat`. L'identità deve poter enumerare **tutti** i progetti, leggere lo stato di abilitazione Advanced Security e visualizzare le sottoscrizioni dei service hook in ciascun progetto. Servono gli scope di lettura Project and Team (`vso.project`), Code (`vso.code`), Advanced Security (`vso.advsec`) e Service Hooks (`vso.hooks`), oltre ai permessi effettivi nei progetti. La pipeline non usa un'identità Azure né modifica risorse.
-3. Esegui la pipeline indicando `webhookUrl` (endpoint `/api/ghas/events` **senza** query string) oppure, per il percorso diretto legacy, `namespaceName` e `queueName`. Puoi indicare entrambi per confrontare entrambe le destinazioni. Almeno una destinazione è richiesta. `failOnFindings` è `true` per impostazione predefinita; usa `false` solo per una segnalazione non bloccante.
+3. Esegui la pipeline indicando `webhookUrl` (endpoint `/api/ghas/events` **senza** query string) oppure, per i service hook Azure Service Bus, `namespaceName` e `queueName`. Puoi indicare entrambi per confrontare entrambe le destinazioni. Almeno una destinazione è richiesta. `failOnFindings` è `true` per impostazione predefinita; usa `false` solo per una segnalazione non bloccante.
 4. Scarica l'artefatto `ghas-hook-audit`. Contiene progetto/repository, copertura per evento, ID delle sottoscrizioni e errori, senza esportare chiavi o stringhe SAS.
 
 Lo script considera i repository con Code Security o Secret Protection attivi e verifica i tre eventi, hook abilitati, destinazione corretta e assenza di filtri che limitano la copertura. Hook di progetto e hook specifici del repository possono coprire lo stesso evento. Errori API/permessi fanno fallire la pipeline anche con `failOnFindings=false`; progetti non visibili al token non possono essere inclusi, quindi conferma separatamente che l'identità abbia visibilità organizzativa completa. L'audit verifica la configurazione, **non** la validità della chiave Function, la consegna HTTP, RBAC/connettività Service Bus o l'ingestione Sentinel. Dopo aver analizzato il report, correggi gli hook manualmente o con lo script idempotente `New-GhasServiceHooks.ps1`; l'audit non crea, aggiorna o elimina sottoscrizioni.
+
+### 13.5 Creazione automatica dei service hook per i progetti con GHAS
+
+`pipelines/create-ghas-service-hooks.yml` usa `scripts/Sync-GhasServiceHooks.ps1` e `scripts/New-GhasServiceHooks.ps1`. Per ogni progetto con almeno un repository con Code Security o Secret Protection attivi, crea i tre service hook mancanti.
+
+1. Copia i tre script e la pipeline mantenendo i percorsi, poi crea la pipeline YAML (solo avvio manuale).
+2. Crea la variabile segreta `GhasHookPat`. Servono gli stessi permessi dell'audit, più Service Hooks: Read & write (`vso.hooks_write`).
+3. Modalità **Webhook** (predefinita): indica `webhookUrl` senza `?code=` e crea la variabile segreta `GhasWebhookFunctionKey`. Modalità **ServiceBus**: indica `namespaceName`, `queueName` e `serviceConnectionId`.
+4. `dryRun` è `true` per impostazione predefinita, quindi la prima esecuzione produce solo il report. Rilancia con `dryRun=false` per creare gli hook. Il parametro facoltativo `projects` limita l'esecuzione a nomi o ID separati da virgola.
+
+I progetti già conformi vengono saltati. Le sottoscrizioni in conflitto (route, destinazione o credenziale diverse, oppure hook disabilitato) risultano `Failed` e non vengono modificate. La pipeline fallisce al termine se almeno un progetto non è stato configurato. L'artefatto `ghas-hook-sync` contiene il report JSON senza credenziali. Esegui poi l'audit (§13.4) per confermare la copertura.
 
 ---
 
@@ -890,7 +906,7 @@ Lo script considera i repository con Code Security o Secret Protection attivi e 
 | Webhook in errore `401`/`403` | Chiave della Function `ReceiveGhasAlert`, URL corretto, accesso pubblico e restrizioni di rete |
 | Webhook `400`/`413`/`415` | Envelope valido, dettagli risorsa All, body entro 192 KiB e Content-Type JSON |
 | Webhook `503`/`5xx` | Ruolo **Data Sender** dell'identità Function, configurazione e connettività Service Bus; controlla History prima del reinvio |
-| Hook diretto precedente in errore `401`/`403` | Stringa SAS senza `EntityPath`, diritto **Send**, oppure ruolo **Data Sender** della service connection |
+| Hook Azure Service Bus in errore `401`/`403` | Infrastruttura con `serviceHookDeliveryMode=ServiceBus`, stringa SAS senza `EntityPath`, diritto **Send**, oppure ruolo **Data Sender** della service connection |
 | Messaggi fermi in coda | Funzione pubblicata, impostazioni `ServiceBusConnection__*`, ruolo **Data Receiver** dell'identità |
 | Errori `403` dalla Logs Ingestion API | Ruolo **Monitoring Metrics Publisher** sulla DCR e tempo di propagazione |
 | Errori `404`/stream non trovato | `LogsIngestion__DcrImmutableId`, `LogsIngestion__StreamName` ed endpoint della DCE |
@@ -953,7 +969,7 @@ Se il messaggio finisce in dead-letter, consulta la tabella **Problemi comuni** 
 
 > In modalità hub-spoke (§15) il webhook resta pubblico e autenticato. La Function raggiunge il Service Bus privato tramite integrazione VNet. Il backfill usa l'endpoint HTTPS della Function per impostazione predefinita; solo la modalità compatibile `GHAS_INGESTION_MODE=ServiceBus` e gli invii diretti richiedono connettività alla coda.
 
-Per l'importazione iniziale degli alert attivi già esistenti vedi la sezione **Backfill active alerts** del [README](README.md#backfill-active-alerts): richiede l'esecuzione di un'utilità .NET e non è disponibile solo tramite interfaccia grafica.
+Per l'importazione iniziale degli alert attivi già esistenti vedi la sezione **Backfill active alerts** del [README](README.md#backfill-active-alerts): richiede l'esecuzione di un'utilità .NET e non è disponibile solo tramite interfaccia grafica. L'utilità legge le impostazioni da `appsettings.json` (solo valori non segreti), `appsettings.{DOTNET_ENVIRONMENT}.json` opzionale, user secrets .NET, variabili d'ambiente e argomenti `--NOME valore`; le fonti successive prevalgono. Conserva `AZDO_ACCESS_TOKEN` e `GHAS_FUNCTION_KEY` negli user secrets o nelle variabili d'ambiente. L'utilità considera solo i repository abilitati con Code Security o Secret Protection attivi (API di enablement Advanced Security, scope `vso.code` e `vso.advsec`), salta i repository disabilitati, ritenta le risposte 408/429/5xx rispettando `Retry-After` e si interrompe in modo pulito con Ctrl+C. La coda predefinita è `ghas`.
 
 
 ### Alternativa con Azure CLI

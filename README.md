@@ -1,6 +1,6 @@
 # GitHub Advanced Security to Microsoft Sentinel
 
-This project receives Azure DevOps Advanced Security webhooks in an HTTP-triggered Azure Function, enqueues the events in Service Bus, then normalizes them in a queue-triggered Function and ingests records into an existing Microsoft Sentinel workspace through the Logs Ingestion API. Both Functions run in the same .NET isolated Function App. It also includes an active-alert backfill tool, service-hook setup script, a Sentinel workbook, and an optional scheduled analytics rule.
+This project receives Azure DevOps Advanced Security webhooks in an HTTP-triggered Azure Function, enqueues the events in Service Bus, then normalizes them in a queue-triggered Function and ingests records into an existing Microsoft Sentinel workspace through the Logs Ingestion API. Both Functions run in the same .NET isolated Function App. It also includes an active-alert backfill tool, service-hook setup script, Azure Pipelines that create and audit hooks for every GHAS-enabled project, a Sentinel workbook, and an optional scheduled analytics rule.
 
 The workspace is intentionally parameterized. No Azure resource or Azure DevOps project is modified until an operator runs the deployment or service-hook commands.
 
@@ -21,9 +21,11 @@ Ghas.Sentinel.Backfill -> ReceiveGhasAlert (HTTP; default)
 
 ![Webhook-first architecture](docs/assets/webhook-architecture.svg)
 
+More infographics are in [`docs/assets`](docs/assets): [solution at a glance](docs/assets/solution-at-a-glance.svg), [delivery modes](docs/assets/delivery-modes.svg), [organization-wide hook automation](docs/assets/hook-automation.svg) and [backfill flow](docs/assets/backfill-flow.svg).
+
 1. Three Advanced Security service-hook events POST JSON to `/api/ghas/events`, protected by a function-scoped key. `ReceiveGhasAlert` validates the event, sends its original envelope to `ghas` using managed identity, and returns `202 Accepted` only after Service Bus accepts it.
 2. `ProcessGhasAlert` consumes the queue with the same user-assigned managed identity and uploads normalized records to `GHASAlerts_CL`.
-3. `Ghas.Sentinel.Backfill` pages through active repository alerts and posts deterministic `InitialLoad` messages to the same HTTP Function by default. Direct-to-Service-Bus publishing remains available as a compatibility mode.
+3. `Ghas.Sentinel.Backfill` pages through active alerts in GHAS-enabled repositories and posts deterministic `InitialLoad` messages to the same HTTP Function by default. Direct-to-Service-Bus publishing remains available as a compatibility mode.
 4. The `GitHub Advanced Security alerts` workbook shows alert triage by default; the `Show operational panels` workbook parameter enables Function and Service Bus diagnostics.
 5. An optional Sentinel scheduled rule creates incidents for new or backfilled active secret alerts.
 
@@ -74,6 +76,18 @@ azd env set ENABLE_ANALYTICS_RULE true
 
 Set this value explicitly to `true` or `false` before provisioning; `true` creates the scheduled secret-alert rule.
 
+Service-hook delivery mode (default `Webhook`):
+
+```powershell
+# Default: Azure DevOps posts to the ReceiveGhasAlert Function; Service Bus SAS is disabled.
+azd env set SERVICE_HOOK_DELIVERY_MODE Webhook
+# Alternative: Azure DevOps sends directly to the Service Bus queue.
+azd env set SERVICE_HOOK_DELIVERY_MODE ServiceBus
+azd env set SERVICEBUS_SAS_ENABLED false   # optional: service connection instead of SAS
+```
+
+In `Webhook` mode the namespace has local (SAS) authentication disabled and no `sendOnly` rule is created. `ServiceBus` mode enables SAS and the queue-scoped `sendOnly` rule unless `SERVICEBUS_SAS_ENABLED` is `false`. Existing deployments that use direct Service Bus SAS hooks must set `SERVICE_HOOK_DELIVERY_MODE=ServiceBus` before re-provisioning, otherwise SAS is disabled and those hooks stop delivering.
+
 Verify the existing workspace before provisioning:
 
 ```powershell
@@ -86,7 +100,7 @@ az monitor log-analytics workspace show `
 
 Use the returned location for `SENTINEL_WORKSPACE_REGION` and confirm Microsoft Sentinel is enabled on this workspace in the Azure portal. The template does not create the workspace or its resource group, or enable Sentinel.
 
-`azd up` provisions the Bicep resources and deploys the Function App. Provisioning includes a queue-scoped `sendOnly` SAS rule for legacy direct service-hook SAS mode and a Key Vault with RBAC enabled. The Function App uses managed identity for host storage, Service Bus send and receive, and DCR publishing. Its Application Insights component writes to the selected Sentinel workspace. The `webhookUrl` deployment output contains the HTTP endpoint without credentials; create a function-scoped key after publishing the code.
+`azd up` provisions the Bicep resources and deploys the Function App. Provisioning includes a Key Vault with RBAC enabled. The Function App uses managed identity for host storage, Service Bus send and receive, and DCR publishing. Its Application Insights component writes to the selected Sentinel workspace. The `webhookUrl` deployment output contains the HTTP endpoint without credentials; create a function-scoped key after publishing the code.
 
 The Function carries the `azd-service-name: function` tag so azd can discover its deployment target. The optional analytics rule is deployed after the custom table it queries.
 
@@ -168,15 +182,15 @@ These commands provision infrastructure only. Publish the Function App separatel
 
 With the default private configuration (`allowPublicServiceBusAccess: false` or omitted), Azure DevOps calls the public, key-authenticated `ReceiveGhasAlert` Function. The Function sends to private Service Bus through VNet integration. No separate relay is required. This intentionally enables public Function/SCM ingress even in hub-spoke mode; review this change when upgrading a previously private-only Function App. A fully private Function endpoint cannot receive Azure DevOps Services webhooks without an external ingress relay.
 
-For legacy direct-to-queue service hooks only, explicitly set `privateNetwork.allowPublicServiceBusAccess: true`. This additionally exposes authenticated Service Bus public access. Existing SAS and service-connection authentication options remain supported. Private networking never replaces authentication or RBAC.
+For the optional `ServiceBus` delivery mode only, explicitly set `privateNetwork.allowPublicServiceBusAccess: true`. This additionally exposes authenticated Service Bus public access. Existing SAS and service-connection authentication options remain supported. Private networking never replaces authentication or RBAC.
 
 References: [Functions networking](https://learn.microsoft.com/azure/azure-functions/functions-networking-options), [Service Bus private endpoints](https://learn.microsoft.com/azure/service-bus-messaging/private-link-service), [Azure Monitor Private Link](https://learn.microsoft.com/azure/azure-monitor/logs/private-link-configure), and [Logs Ingestion API endpoints](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview#endpoint).
 
 ## Configure Azure DevOps service hooks
 
-The script creates or recognizes project-scoped subscriptions for alert created, state changed, and updated events. The primary mode is `Webhook` (`webHooks` / `httpRequest`), with full resource details and no formatted message text. Legacy `Sas` and `ServiceConnection` modes still send directly to Service Bus using `bypassSerializer`.
+The script creates or recognizes project-scoped subscriptions for alert created, state changed, and updated events. `-AuthenticationMode` defaults to `Webhook` (`webHooks` / `httpRequest`), with full resource details and no formatted message text. Alternatively, `Sas` and `ServiceConnection` use Azure Service Bus service hooks that send directly to the queue using `bypassSerializer`; provision with `SERVICE_HOOK_DELIVERY_MODE=ServiceBus` for these modes.
 
-### Webhook (recommended)
+### Webhook (default)
 
 After deploying the updated infrastructure and code:
 
@@ -190,7 +204,6 @@ $env:GHAS_WEBHOOK_FUNCTION_KEY = Read-Host 'ReceiveGhasAlert function key' -Mask
 .\scripts\New-GhasServiceHooks.ps1 `
   -OrganizationUrl 'https://dev.azure.com/<organization>' `
   -ProjectId '<project-id>' `
-  -AuthenticationMode Webhook `
   -WebhookUrl 'https://<function-app>.azurewebsites.net/api/ghas/events'
 Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_WEBHOOK_FUNCTION_KEY
 ```
@@ -203,7 +216,7 @@ To configure through the Azure DevOps UI, select **Web Hooks > Post via HTTP**, 
 
 ### HTTP contract and delivery
 
-`POST /api/ghas/events` requires `Content-Type: application/json` and a Function key (`?code=...` for Azure DevOps, or `x-functions-key` for manual calls). It accepts a single created, state-changed, or updated alert envelope, not arrays or initial-load events. The envelope must pass the same validation as the queue consumer, including an event ID of at most 128 characters and valid alert/repository information.
+`POST /api/ghas/events` requires `Content-Type: application/json` and a Function key (`?code=...` for Azure DevOps, or `x-functions-key` for manual calls). It accepts a single created, state-changed, or updated alert envelope, or a backfill `ghas.initial-load` envelope for an active alert; arrays are rejected. The envelope must pass the same validation as the queue consumer, including an event ID of at most 128 characters and valid alert/repository information.
 
 | Response | Meaning |
 | --- | --- |
@@ -223,9 +236,9 @@ Microsoft also announces an alert validity-status event, but its event ID and se
 
 The Function also accepts compact notifications without `repositoryUrl` or `gitRef`: it builds the Azure Repos URL from `organizationName`, `teamProjectName`, and `repositoryName`, and maps unqualified `branchName` values to `refs/heads/...`. Explicit URLs and refs take precedence. Fields not included in the notification, such as a title or tool details, remain empty; the Function does not retrieve them separately. The state-change example in `tests/http/send-test-alert.http` uses this compact format.
 
-### Legacy direct Service Bus modes
+### Alternative: Azure Service Bus service hooks
 
-Set `AZDO_ACCESS_TOKEN` in the current PowerShell process. To use the queue-scoped SAS rule generated by Bicep:
+Provision with `azd env set SERVICE_HOOK_DELIVERY_MODE ServiceBus` first. Set `AZDO_ACCESS_TOKEN` in the current PowerShell process. To use the queue-scoped SAS rule generated by Bicep:
 
 ```powershell
 $env:AZDO_ACCESS_TOKEN = '<pat>'
@@ -239,7 +252,7 @@ $env:AZDO_ACCESS_TOKEN = '<pat>'
   -KeyVaultName '<key-vault-name>'
 ```
 
-If organizational policy disables Service Bus SAS authentication, also set `azd env set SERVICEBUS_SAS_ENABLED false` before provisioning and use this service-connection mode. The Function's managed-identity receiver is unaffected. A generated `sendOnly` rule does not make SAS usable while namespace local authentication is disabled.
+If organizational policy disables Service Bus SAS authentication, also set `azd env set SERVICEBUS_SAS_ENABLED false` before provisioning and use the service-connection mode below. The Function's managed-identity receiver is unaffected; no `sendOnly` rule is created and namespace local authentication stays disabled.
 
 For an Azure Resource Manager service connection instead (including one configured for workload identity federation), grant its service principal the Azure Service Bus Data Sender role on the namespace or queue, then run:
 
@@ -261,22 +274,33 @@ Copy `pipelines/audit-ghas-sentinel.yml` and `scripts/Test-GhasServiceHooks.ps1`
 
 Create a **secret** pipeline variable `GhasAuditPat`. Its identity must see **all projects** in the organization, read Advanced Security enablement (`vso.advsec`, Advanced Security: Read), and view service-hook subscriptions in every project (Service Hooks: View subscriptions). Include Project and Team: Read (`vso.project`) for project enumeration and Code: Read (`vso.code`) for the hooks API. Token scopes do not replace project permissions. Do not rely on a project-scoped build identity: Azure DevOps can silently omit projects/subscriptions the caller cannot see. A successful report covers only resources visible to this identity; verify its organization-wide access separately.
 
-Run the pipeline manually and supply the `webhookUrl` parameter with the `ReceiveGhasAlert` endpoint (`https://<function-app>.azurewebsites.net/api/ghas/events`, **without** `?code=`). For legacy direct-to-queue installations, instead provide the Service Bus namespace (without `.servicebus.windows.net`) and queue; both destinations can be supplied to audit both routes. The webhook endpoint is optional only when a namespace is provided. By default, uncovered repositories fail the run; disable `failOnFindings` only when warning-only reporting is intended. For every project, the read-only script uses the [project enablement API](https://learn.microsoft.com/en-us/rest/api/azure/devops/advancedsecurity/project-enablement/get?view=azure-devops-rest-7.2) to find repositories with Code Security or Secret Protection enabled. It requires enabled subscriptions for all three events, using either route:
+Run the pipeline manually and supply the `webhookUrl` parameter with the `ReceiveGhasAlert` endpoint (`https://<function-app>.azurewebsites.net/api/ghas/events`, **without** `?code=`). For Service Bus delivery mode installations, instead provide the Service Bus namespace (without `.servicebus.windows.net`) and queue; both destinations can be supplied to audit both routes. The webhook endpoint is optional only when a namespace is provided. By default, uncovered repositories fail the run; disable `failOnFindings` only when warning-only reporting is intended. For every project, the read-only script uses the [project enablement API](https://learn.microsoft.com/en-us/rest/api/azure/devops/advancedsecurity/project-enablement/get?view=azure-devops-rest-7.2) to find repositories with Code Security or Secret Protection enabled. It requires enabled subscriptions for all three events, using either route:
 
 - **Webhook** (`webHooks` / `httpRequest`): HTTPS URL with the same host and path as `webhookUrl`, a nonempty `code` query parameter, and **Resource details: All**. The key itself is not validated or exported.
 - **Direct Service Bus** (only when a namespace is given): the namespace/queue through SAS or a service connection, with raw JSON (`bypassSerializer=true`). Masked/unavailable SAS endpoints cannot be verified and are reported as invalid.
 
 Project-wide or matching repository-specific subscriptions qualify; branch, severity, type, state, and other nonempty filters do not qualify as full coverage.
 
-The `ghas-hook-audit` artifact contains a credential-free JSON report with project/repository IDs, per-event coverage, matching subscription IDs and errors. It never writes the webhook key or SAS connection string into the report. Missing, disabled, restricted or misdirected hooks fail the run by default; set `failOnFindings=false` for warning-only mode. API/access errors always fail, with a partial report when available. No hooks are created or changed. This checks configuration, not actual delivery, Function key validity, Service Bus credentials/RBAC, or ingestion into Sentinel. It cannot prove organization-wide coverage for projects hidden from the PAT identity. Use `New-GhasServiceHooks.ps1` above for remediation after inspecting existing subscriptions.
+The `ghas-hook-audit` artifact contains a credential-free JSON report with project/repository IDs, per-event coverage, matching subscription IDs and errors. It never writes the webhook key or SAS connection string into the report. Missing, disabled, restricted or misdirected hooks fail the run by default; set `failOnFindings=false` for warning-only mode. API/access errors always fail, with a partial report when available. No hooks are created or changed by the audit; use the [creation pipeline](#organization-wide-hook-creation-pipeline) or `New-GhasServiceHooks.ps1` for remediation. This checks configuration, not actual delivery, Function key validity, Service Bus credentials/RBAC, or ingestion into Sentinel. It cannot prove organization-wide coverage for projects hidden from the PAT identity. Use `New-GhasServiceHooks.ps1` above for remediation after inspecting existing subscriptions.
 
 For an offline check of the auditor, run `pwsh -NoProfile -File .\tests\scripts\Test-GhasServiceHooks.Tests.ps1`.
 
+### Organization-wide hook creation pipeline
+
+`pipelines/create-ghas-service-hooks.yml` (with `scripts/Sync-GhasServiceHooks.ps1` and `scripts/New-GhasServiceHooks.ps1`) creates the three alert service hooks for every project that has at least one repository with Code Security or Secret Protection enabled and is missing them. It runs manually, and `dryRun` defaults to `true`: the first run only reports which projects would be configured. Run it again with `dryRun=false` to create the hooks.
+
+- **Webhook** (default `deliveryMode`): set `webhookUrl` to the `ReceiveGhasAlert` endpoint without `?code=` and define the secret variable `GhasWebhookFunctionKey`.
+- **ServiceBus**: set `namespaceName`, `queueName` and `serviceConnectionId` (an Azure Service Bus service connection). SAS mode is available only by running `Sync-GhasServiceHooks.ps1 -AuthenticationMode Sas` interactively with Azure CLI.
+
+Define the secret variable `GhasHookPat`. It needs the same organization-wide visibility as the audit PAT, plus Service Hooks: Read & write (`vso.hooks_write`). Use the optional `projects` parameter (comma-separated names or IDs) to limit the scope. Projects that are already compliant are skipped. Conflicting subscriptions (different route, destination or credential, or disabled) are reported as `Failed` and left unchanged. The run fails after processing every project if any project failed. The `ghas-hook-sync` artifact contains a credential-free JSON report. Run the audit pipeline afterwards to confirm coverage. Offline test: `pwsh -NoProfile -File .\tests\scripts\Sync-GhasServiceHooks.Tests.ps1`.
+
 ## Backfill active alerts
 
-The backfill utility lists repositories for one Azure DevOps project, retrieves active alerts with continuation-token pagination, and enqueues only alerts whose returned state is `Active`. It does not import closed or dismissed alerts.
+The backfill utility lists the enabled repositories of one Azure DevOps project that have Code Security or Secret Protection turned on, retrieves active alerts with continuation-token pagination, and enqueues only alerts whose returned state is `Active`. Azure DevOps reads are retried on 408, 429 and 5xx. It does not import closed or dismissed alerts.
 
-Required process environment variables:
+Settings come from `src/Ghas.Sentinel.Backfill/appsettings.json` (non-secret defaults), an optional `appsettings.{DOTNET_ENVIRONMENT}.json`, .NET user secrets, environment variables and `--NAME value` command-line arguments; later sources win. Store `AZDO_ACCESS_TOKEN` and `GHAS_FUNCTION_KEY` in user secrets or environment variables, never in `appsettings.json`. See the [backfill README](src/Ghas.Sentinel.Backfill/README.md#configure-and-run).
+
+Required settings, shown here as process environment variables:
 
 ```powershell
 $env:AZDO_ORG_URL = 'https://dev.azure.com/<organization>'
@@ -313,7 +337,7 @@ The Azure DevOps token needs access to list repositories and Advanced Security a
 - `RawEvent`, physical locations, and logical locations are excluded by default. Function app settings explicitly keep both privacy switches disabled.
 - These privacy switches control Sentinel records, not transport storage. The webhook preserves the original event in Service Bus, which may contain sensitive fields. Restrict queue access and retention; request bodies and Function keys must not be logged.
 - The backfill uses an allowlist and omits `truncatedSecret` and `additionalInformationMessage`.
-- The webhook uses a function-scoped key; Function queue send/receive uses managed identity. A queue-scoped Send SAS rule remains available for legacy direct service hooks.
+- The webhook uses a function-scoped key; Function queue send/receive uses managed identity. SAS authentication and a queue-scoped Send SAS rule exist only in the optional `ServiceBus` delivery mode.
 - Failed parsing or ingestion causes the affected Service Bus message to be retried and eventually dead-lettered; unexpected failures leave unsettled messages for redelivery. Inspect queue DLQ metrics and Function traces from the workbook's optional operational panels.
 - `azure.yaml` and the Bicep files do not deploy until the operator explicitly runs azd commands.
 
@@ -342,4 +366,5 @@ az bicep build-params --file .\infra\private-network.example.bicepparam
 python -m unittest discover -s .\tests\infra -p "test_*.py"
 pwsh -NoProfile -File .\tests\scripts\New-GhasServiceHooks.Tests.ps1
 pwsh -NoProfile -File .\tests\scripts\Test-GhasServiceHooks.Tests.ps1
+pwsh -NoProfile -File .\tests\scripts\Sync-GhasServiceHooks.Tests.ps1
 ```

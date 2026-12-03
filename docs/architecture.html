@@ -44,7 +44,7 @@
             <p class="lead">This integration forwards events from GitHub Advanced Security for Azure DevOps to Microsoft Sentinel. It does not configure Advanced Security in Azure DevOps or activate a GitHub repository's security features.</p>
             <div class="cards">
               <article class="card"><span class="card-index">01</span><h3>Stream changes</h3><p>Created, state-changed, and updated events reach a key-authenticated HTTP Function, which enqueues them in Service Bus.</p></article>
-              <article class="card"><span class="card-index">02</span><h3>Seed active alerts</h3><p>A separate backfill utility pages through currently active alerts in one Azure DevOps project.</p></article>
+              <article class="card"><span class="card-index">02</span><h3>Seed active alerts</h3><p>A separate backfill utility pages through currently active alerts in the GHAS-enabled repositories of one Azure DevOps project.</p></article>
               <article class="card"><span class="card-index">03</span><h3>Investigate in Sentinel</h3><p>Use a custom table and workbook, with an optional scheduled rule for active secret alerts.</p></article>
             </div>
             <div class="note"><strong>Delivery is at least once.</strong> The Logs Ingestion API does not guarantee exactly-once writes. Deduplicate by <code>EventId</code> when querying.</div>
@@ -56,13 +56,17 @@
               <a href="assets/webhook-architecture.svg"><img src="assets/webhook-architecture.svg" alt="Azure DevOps calls ReceiveGhasAlert over HTTPS with a Function key. The Function enqueues live and backfill events in Service Bus. ProcessGhasAlert consumes and ingests them into Sentinel." width="1440" height="570" loading="lazy" decoding="async"></a>
               <figcaption>Public authenticated Function ingress can relay to private backends through VNet integration.</figcaption>
             </figure>
+            <figure class="infographic">
+              <a href="assets/delivery-modes.svg"><img src="assets/delivery-modes.svg" alt="Webhook delivery (default) through ReceiveGhasAlert versus optional direct Azure Service Bus service hooks; both end in ProcessGhasAlert and Sentinel." width="1440" height="620" loading="lazy" decoding="async"></a>
+              <figcaption>Delivery mode is selected at provisioning time with <code>SERVICE_HOOK_DELIVERY_MODE</code>.</figcaption>
+            </figure>
             <ol class="steps">
               <li><strong>Receive</strong><span>Azure DevOps Web Hooks and the backfill tool POST to <code>/api/ghas/events</code>. Azure DevOps can use a key query parameter; backfill sends its dedicated key in the <code>x-functions-key</code> header. <code>ReceiveGhasAlert</code> validates live and initial-load envelopes, enqueues the original JSON with managed identity, and returns <code>202</code> only after Service Bus accepts it.</span></li>
               <li><strong>Process</strong><span>A .NET isolated Azure Function reads the queue, normalizes each event, and uses a user-assigned managed identity.</span></li>
               <li><strong>Ingest</strong><span>The Logs Ingestion API sends records through a direct data collection rule (DCR) to <code>GHASAlerts_CL</code>.</span></li>
               <li><strong>Investigate</strong><span>A Sentinel workbook presents alert triage. An optional hourly rule creates incidents for new or backfilled active secret alerts.</span></li>
             </ol>
-            <p>Invalid HTTP requests are rejected before enqueueing. Transient queue-send errors return <code>503</code>; Azure DevOps and backfill retry transient delivery failures. Backfill retries a bounded number of times, reusing its deterministic event ID. Once queued, failed parsing or ingestion retries the affected message and can eventually dead-letter it. Both Functions run in one Function App. Backfill's direct Service Bus mode and legacy direct-to-queue hooks remain available for compatibility. The workbook's operational panels are opt-in.</p>
+            <p>Invalid HTTP requests are rejected before enqueueing. Transient queue-send errors return <code>503</code>; Azure DevOps and backfill retry transient delivery failures. Backfill retries a bounded number of times, reusing its deterministic event ID. Once queued, failed parsing or ingestion retries the affected message and can eventually dead-letter it. Both Functions run in one Function App. Backfill's direct Service Bus mode and the optional Azure Service Bus service hooks (<code>SERVICE_HOOK_DELIVERY_MODE=ServiceBus</code>) remain available as alternatives to the default webhook. The workbook's operational panels are opt-in.</p>
             <p>See the diagrams in the <a href="presentation.html#slide-3">architecture</a> and <a href="presentation.html#slide-4">processing flow</a> slides, or <a href="architecture.excalidraw" download>download the editable diagram</a>.</p>
           </section>
           <nav class="pager" aria-label="Page navigation"><a class="prev" href="index.html"><small>Previous</small><strong>&larr; Home</strong></a><a class="next" href="getting-started.html"><small>Next</small><strong>Getting started &rarr;</strong></a></nav>

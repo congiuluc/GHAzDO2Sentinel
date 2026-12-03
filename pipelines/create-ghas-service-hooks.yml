@@ -1,0 +1,90 @@
+trigger: none
+pr: none
+
+# Creates the three GHAS alert service hooks for every project that has Advanced Security
+# enabled and is missing them. Run with dryRun=true first to preview the changes.
+# Required secret variables: GhasHookPat (read projects/Advanced Security, manage service hooks)
+# and, for Webhook mode, GhasWebhookFunctionKey (function-scoped key for ReceiveGhasAlert).
+
+parameters:
+  - name: deliveryMode
+    displayName: Delivery mode (Webhook is the default; ServiceBus uses an Azure Service Bus service connection)
+    type: string
+    default: Webhook
+    values:
+      - Webhook
+      - ServiceBus
+  - name: webhookUrl
+    displayName: ReceiveGhasAlert endpoint (https://<function-app>.azurewebsites.net/api/ghas/events), without key
+    type: string
+    default: ' '
+  - name: namespaceName
+    displayName: Service Bus namespace (without suffix), ServiceBus mode only
+    type: string
+    default: ' '
+  - name: queueName
+    displayName: Service Bus queue, ServiceBus mode only
+    type: string
+    default: ghas
+  - name: serviceConnectionId
+    displayName: Azure DevOps service connection ID for Service Bus, ServiceBus mode only
+    type: string
+    default: ' '
+  - name: projects
+    displayName: Optional comma-separated project names or IDs (blank = all projects)
+    type: string
+    default: ' '
+  - name: dryRun
+    displayName: Dry run (report only, create nothing)
+    type: boolean
+    default: true
+
+pool:
+  vmImage: windows-latest
+
+steps:
+  - checkout: self
+    persistCredentials: false
+  - task: PowerShell@2
+    displayName: Create GHAS service hooks for GHAS-enabled projects
+    inputs:
+      pwsh: true
+      targetType: inline
+      script: |
+        $mode = if ($env:DELIVERY_MODE -eq 'ServiceBus') { 'ServiceConnection' } else { 'Webhook' }
+        $arguments = @{
+          OrganizationUrl = $env:AZDO_ORGANIZATION_URL
+          AuthenticationMode = $mode
+          QueueName = $env:SENTINEL_QUEUE
+          ReportPath = Join-Path $env:REPORT_DIRECTORY 'ghas-hooks-sync.json'
+          DryRun = [bool]::Parse($env:DRY_RUN)
+        }
+        if ($mode -eq 'Webhook') {
+          $arguments.WebhookUrl = "$env:SENTINEL_WEBHOOK_URL".Trim()
+        }
+        else {
+          $arguments.NamespaceName = "$env:SENTINEL_NAMESPACE".Trim()
+          $arguments.ServiceConnectionId = "$env:SENTINEL_SERVICE_CONNECTION".Trim()
+        }
+        $projects = @("$env:PROJECT_FILTER".Split(',', [StringSplitOptions]::RemoveEmptyEntries) |
+          ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($projects.Count -gt 0) { $arguments.ProjectFilter = $projects }
+        & .\scripts\Sync-GhasServiceHooks.ps1 @arguments
+    env:
+      AZDO_ORGANIZATION_URL: $(System.CollectionUri)
+      AZDO_ACCESS_TOKEN: $(GhasHookPat)
+      GHAS_WEBHOOK_FUNCTION_KEY: $(GhasWebhookFunctionKey)
+      DELIVERY_MODE: ${{ parameters.deliveryMode }}
+      SENTINEL_WEBHOOK_URL: ${{ parameters.webhookUrl }}
+      SENTINEL_NAMESPACE: ${{ parameters.namespaceName }}
+      SENTINEL_QUEUE: ${{ parameters.queueName }}
+      SENTINEL_SERVICE_CONNECTION: ${{ parameters.serviceConnectionId }}
+      PROJECT_FILTER: ${{ parameters.projects }}
+      DRY_RUN: ${{ parameters.dryRun }}
+      REPORT_DIRECTORY: $(Build.ArtifactStagingDirectory)\ghas-hooks-sync
+  - task: PublishPipelineArtifact@1
+    displayName: Publish GHAS hook sync report
+    condition: succeededOrFailed()
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)\ghas-hooks-sync
+      artifact: ghas-hook-sync

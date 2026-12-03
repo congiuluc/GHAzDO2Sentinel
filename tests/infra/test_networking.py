@@ -193,6 +193,23 @@ class PrivateNetworkingTests(unittest.TestCase):
             self.assertIn(module, self.modules["functionApp"]["dependsOn"])
         self.assertIn("webhookUrl", self.template["outputs"])
 
+    def test_service_bus_hooks_are_opt_in_and_gate_sas(self):
+        self.assertEqual(self.template["parameters"]["serviceHookDeliveryMode"]["defaultValue"], "Webhook")
+        namespace = self.modules["serviceBusNamespace"]["properties"]["parameters"]["enableSasAuthentication"]
+        queue = self.modules["serviceBusQueue"]["properties"]["parameters"]["createSendAuthorizationRule"]
+        for mode, sas, expected in [
+            ("Webhook", True, False),
+            ("Webhook", False, False),
+            ("ServiceBus", True, True),
+            ("ServiceBus", False, False),
+        ]:
+            with self.subTest(mode=mode, sas=sas):
+                parameters = {"serviceHookDeliveryMode": mode, "serviceBusSasEnabled": sas}
+                for argument in [namespace, queue]:
+                    self.assertEqual(policy(argument["value"], parameters, self.template["variables"]), expected)
+        rule = self.resource("serviceBusQueue", "Microsoft.ServiceBus/namespaces/queues/authorizationRules")
+        self.assertEqual(policy(rule["condition"], {"createSendAuthorizationRule": False}), False)
+
     def test_dedicated_private_data_mode_keeps_storage_private_and_public_deployment(self):
         for module in ["storage", "keyVault"]:
             enabled = self.module_parameter(module, "privateNetworkingEnabled", None, True)

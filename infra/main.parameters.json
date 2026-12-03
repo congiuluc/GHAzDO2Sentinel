@@ -26,6 +26,9 @@
     "privateDataNetwork": {
       "value": "${PRIVATE_DATA_NETWORK_ENABLED=false}"
     },
+    "serviceHookDeliveryMode": {
+      "value": "${SERVICE_HOOK_DELIVERY_MODE=Webhook}"
+    },
     "serviceBusSasEnabled": {
       "value": "${SERVICEBUS_SAS_ENABLED=true}"
     }

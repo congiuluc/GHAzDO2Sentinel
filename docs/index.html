@@ -46,8 +46,15 @@
           <li><span class="route-number">03</span><div><strong>Service Bus + queue Function</strong><span>Retry, normalize, and ingest with managed identity</span></div></li>
           <li><span class="route-number">04</span><div><strong>Microsoft Sentinel</strong><span>Custom table, workbook, and optional rule</span></div></li>
         </ol>
-        <p class="route-foot">Active-alert backfill can seed the same queue.</p>
+        <p class="route-foot">Webhook by default, Azure Service Bus hooks optional. Active-alert backfill seeds the same queue.</p>
       </aside>
+    </section>
+    <section class="home-section" aria-labelledby="glance-title">
+      <h2 id="glance-title">At a glance</h2>
+      <figure class="infographic">
+        <a href="assets/solution-at-a-glance.svg"><img src="assets/solution-at-a-glance.svg" alt="Key facts: three alert event types, two delivery modes with webhook as default, two Azure Functions, one custom Sentinel table, at-least-once delivery deduplicated by EventId, and managed identity for queue and ingestion. Four stages: connect, receive, process, investigate. Supporting tools: hook creation pipeline, read-only audit pipeline and active-alert backfill." width="1440" height="640" loading="lazy" decoding="async"></a>
+        <figcaption>The whole solution on one page. Select the image to open it full size.</figcaption>
+      </figure>
     </section>
     <section class="home-section" aria-labelledby="docs-title">
       <h2 id="docs-title">Explore the documentation</h2>
@@ -55,8 +62,8 @@
       <ul class="doc-links">
           <li><a class="doc-link" href="architecture.html"><strong>Architecture</strong><span>How events move from Azure DevOps to Sentinel, and the boundaries between components.</span></a></li>
           <li><a class="doc-link" href="getting-started.html"><strong>Getting started</strong><span>Prerequisites and the azd deployment of application and workspace resources.</span></a></li>
-          <li><a class="doc-link" href="service-hooks.html"><strong>Service hooks</strong><span>Connect Advanced Security events to the authenticated Function webhook.</span></a></li>
-          <li><a class="doc-link" href="backfill.html"><strong>Active-alert backfill</strong><span>Seed Sentinel with alerts that are already active in a project.</span></a></li>
+          <li><a class="doc-link" href="service-hooks.html"><strong>Service hooks</strong><span>Webhook (default) or Azure Service Bus delivery, plus pipelines that create and audit hooks for every GHAS-enabled project.</span></a></li>
+          <li><a class="doc-link" href="backfill.html"><strong>Active-alert backfill</strong><span>Seed Sentinel with alerts that are already active in GHAS-enabled repositories.</span></a></li>
           <li><a class="doc-link" href="operations.html"><strong>Operations</strong><span>Privacy defaults, least-privilege access, queue health, and deduplicated queries.</span></a></li>
           <li><a class="doc-link" href="reference.html"><strong>Project map</strong><span>Where each part of the solution lives in the repository.</span></a></li>
       </ul>

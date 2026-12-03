@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="620" viewBox="0 0 1440 620" role="img" aria-labelledby="title description">
+  <title id="title">Service hook delivery modes</title>
+  <desc id="description">Webhook mode is the default: Azure DevOps posts to ReceiveGhasAlert over HTTPS with a function key; the Function validates and enqueues with managed identity. Service Bus SAS is disabled and no sendOnly rule exists. Service Bus mode is optional and selected with SERVICE_HOOK_DELIVERY_MODE=ServiceBus: Azure DevOps sends directly to the ghas queue using a queue-scoped SAS sendOnly rule or a service connection with Data Sender. Both modes end in ProcessGhasAlert and Sentinel. Never run both routes for the same project.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#0078d4"/>
+    </marker>
+    <marker id="arrow2" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#8a5a00"/>
+    </marker>
+    <style>
+      text { font-family: Segoe UI, Arial, sans-serif; fill: #172b4d; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .sub { font-size: 17px; fill: #526170; }
+      .lane { font-size: 22px; font-weight: 700; }
+      .label { font-size: 18px; font-weight: 600; }
+      .detail { font-size: 15px; fill: #3d4b5a; }
+      .badge { font-size: 14px; font-weight: 700; fill: #ffffff; }
+      .node { fill: #cfe4fa; stroke: #0078d4; stroke-width: 2; }
+      .alt { fill: #fff4e0; stroke: #c77700; stroke-width: 2; }
+      .shared { fill: #e3f4e8; stroke: #2e8b57; stroke-width: 2; }
+      .flow { fill: none; stroke: #0078d4; stroke-width: 3; marker-end: url(#arrow); }
+      .flow2 { fill: none; stroke: #8a5a00; stroke-width: 3; marker-end: url(#arrow2); }
+    </style>
+  </defs>
+  <rect width="1440" height="620" rx="16" fill="#ffffff"/>
+  <text x="40" y="58" class="heading">Choose a delivery mode</text>
+  <text x="40" y="88" class="sub">Set once at provisioning time with SERVICE_HOOK_DELIVERY_MODE. Both routes end in the same queue consumer.</text>
+
+  <rect x="30" y="110" width="1050" height="215" rx="14" fill="#f3f8fd" stroke="#0078d4" stroke-width="2"/>
+  <rect x="50" y="128" width="96" height="28" rx="14" fill="#0078d4"/><text x="64" y="148" class="badge">DEFAULT</text>
+  <text x="160" y="150" class="lane">Webhook</text>
+  <rect class="node" x="50" y="180" width="190" height="90" rx="10"/>
+  <text x="68" y="215" class="label">Azure DevOps</text>
+  <text x="68" y="243" class="detail">Web Hooks · httpRequest</text>
+  <path class="flow" d="M240 225 H340"/>
+  <text x="250" y="212" class="detail">HTTPS + key</text>
+  <rect class="node" x="340" y="180" width="230" height="90" rx="10"/>
+  <text x="358" y="215" class="label">ReceiveGhasAlert</text>
+  <text x="358" y="243" class="detail">validate · 202 after enqueue</text>
+  <path class="flow" d="M570 225 H650"/>
+  <text x="578" y="212" class="detail">MI send</text>
+  <rect class="node" x="650" y="180" width="170" height="90" rx="10"/>
+  <text x="668" y="215" class="label">ghas queue</text>
+  <text x="668" y="243" class="detail">SAS disabled</text>
+  <text x="850" y="200" class="detail">✓ Function-scoped key</text>
+  <text x="850" y="226" class="detail">✓ Schema validation first</text>
+  <text x="850" y="252" class="detail">✓ Private Service Bus OK</text>
+  <text x="850" y="278" class="detail">✓ No sendOnly rule</text>
+
+  <rect x="30" y="345" width="1050" height="215" rx="14" fill="#fffaf0" stroke="#c77700" stroke-width="2"/>
+  <rect x="50" y="363" width="104" height="28" rx="14" fill="#8a5a00"/><text x="63" y="383" class="badge">OPTIONAL</text>
+  <text x="168" y="385" class="lane">Azure Service Bus</text>
+  <rect class="alt" x="50" y="415" width="190" height="90" rx="10"/>
+  <text x="68" y="450" class="label">Azure DevOps</text>
+  <text x="68" y="478" class="detail">serviceBusQueueSend</text>
+  <path class="flow2" d="M240 460 H650"/>
+  <text x="270" y="447" class="detail">SAS sendOnly  or  service connection (Data Sender)</text>
+  <rect class="alt" x="650" y="415" width="170" height="90" rx="10"/>
+  <text x="668" y="450" class="label">ghas queue</text>
+  <text x="668" y="478" class="detail">raw JSON</text>
+  <text x="850" y="435" class="detail">• azd env set</text>
+  <text x="868" y="458" class="detail">SERVICE_HOOK_DELIVERY_MODE</text>
+  <text x="868" y="481" class="detail">ServiceBus</text>
+  <text x="850" y="507" class="detail">• Needs network reach to the</text>
+  <text x="868" y="530" class="detail">namespace from Azure DevOps</text>
+
+  <path class="flow" d="M820 225 H835 V302 H1110"/>
+  <path class="flow2" d="M820 460 H835 V402 H1110"/>
+  <rect class="shared" x="1110" y="250" width="300" height="180" rx="14"/>
+  <text x="1132" y="288" class="label">ProcessGhasAlert</text>
+  <text x="1132" y="316" class="detail">normalize · allowlist · retry</text>
+  <text x="1132" y="356" class="label">Microsoft Sentinel</text>
+  <text x="1132" y="384" class="detail">DCR → GHASAlerts_CL</text>
+  <text x="1132" y="408" class="detail">dedupe by EventId</text>
+
+  <text x="40" y="595" class="detail">Never keep both routes active for the same project: the hook scripts refuse conflicting subscriptions and require an explicit cutover.</text>
+</svg>

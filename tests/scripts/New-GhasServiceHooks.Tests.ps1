@@ -63,6 +63,13 @@ try {
     }
     Assert-True ($testState.AzCalls -eq 0) 'Webhook mode must not retrieve SAS credentials.'
 
+    $defaultMode = $parameters.Clone()
+    $defaultMode.Remove('AuthenticationMode')
+    $testState.Posted.Clear()
+    & $scriptPath @defaultMode
+    Assert-True ($testState.Posted.Count -eq 3) 'Omitting AuthenticationMode must default to Webhook.'
+    Assert-True (@($testState.Posted | Where-Object consumerId -ceq 'webHooks').Count -eq 3) 'Default must be webhook.'
+
     $testState.Existing = @($testState.Posted.ToArray())
     $testState.Posted.Clear()
     & $scriptPath @parameters

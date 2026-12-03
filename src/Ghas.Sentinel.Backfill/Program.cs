@@ -5,15 +5,27 @@ using Azure.Identity;
 using Azure.Messaging.ServiceBus;
 using Ghas.Sentinel.Backfill;
 using Ghas.Sentinel.Core;
+using Microsoft.Extensions.Configuration;
 
-var organizationUrl = RequiredEnvironmentVariable("AZDO_ORG_URL").TrimEnd('/');
-var projectId = RequiredEnvironmentVariable("AZDO_PROJECT_ID");
-var accessToken = RequiredEnvironmentVariable("AZDO_ACCESS_TOKEN");
-var ingestionMode = Environment.GetEnvironmentVariable("GHAS_INGESTION_MODE") ?? "Http";
-var queueName = Environment.GetEnvironmentVariable("SERVICEBUS_QUEUE_NAME") ?? "GHAS";
-var authScheme = Environment.GetEnvironmentVariable("AZDO_AUTH_SCHEME") ?? "Basic";
+// Later sources override earlier ones: appsettings.json < appsettings.{env}.json < user secrets < env vars < --KEY value.
+var environmentName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Production";
+var configuration = new ConfigurationBuilder()
+    .SetBasePath(AppContext.BaseDirectory)
+    .AddJsonFile("appsettings.json", optional: true)
+    .AddJsonFile($"appsettings.{environmentName}.json", optional: true)
+    .AddUserSecrets(typeof(AzureDevOpsReader).Assembly, optional: true)
+    .AddEnvironmentVariables()
+    .AddCommandLine(args)
+    .Build();
+
+var organizationUrl = RequiredSetting("AZDO_ORG_URL").TrimEnd('/');
+var projectId = RequiredSetting("AZDO_PROJECT_ID");
+var accessToken = RequiredSetting("AZDO_ACCESS_TOKEN");
+var ingestionMode = OptionalSetting("GHAS_INGESTION_MODE") ?? "Http";
+var queueName = OptionalSetting("SERVICEBUS_QUEUE_NAME") ?? "ghas";
+var authScheme = OptionalSetting("AZDO_AUTH_SCHEME") ?? "Basic";
 var includeLocations = string.Equals(
-    Environment.GetEnvironmentVariable("GHAS_INCLUDE_LOCATIONS"),
+    OptionalSetting("GHAS_INCLUDE_LOCATIONS"),
     "true",
     StringComparison.OrdinalIgnoreCase);
 
@@ -36,7 +48,7 @@ using var webhookHttpClient = ingestionMode.Equals("Http", StringComparison.Ordi
 BackfillWebhookPublisher? webhookPublisher = null;
 if (webhookHttpClient is not null)
 {
-    var webhookUrl = RequiredEnvironmentVariable("GHAS_WEBHOOK_URL");
+    var webhookUrl = RequiredSetting("GHAS_WEBHOOK_URL");
     if (!Uri.TryCreate(webhookUrl, UriKind.Absolute, out var webhookEndpoint))
     {
         throw new InvalidOperationException("GHAS_WEBHOOK_URL must be an absolute HTTPS ReceiveGhasAlert endpoint.");
@@ -45,18 +57,18 @@ if (webhookHttpClient is not null)
     webhookPublisher = new BackfillWebhookPublisher(
         webhookHttpClient,
         webhookEndpoint,
-        RequiredEnvironmentVariable("GHAS_FUNCTION_KEY"));
+        RequiredSetting("GHAS_FUNCTION_KEY"));
 }
 
 await using var serviceBusClient = ingestionMode.Equals("ServiceBus", StringComparison.OrdinalIgnoreCase)
     ? new ServiceBusClient(
-        RequiredEnvironmentVariable("SERVICEBUS_FULLY_QUALIFIED_NAMESPACE"),
+        RequiredSetting("SERVICEBUS_FULLY_QUALIFIED_NAMESPACE"),
         new DefaultAzureCredential())
     : null;
 await using var sender = serviceBusClient?.CreateSender(queueName);
 
 var organization = GetOrganizationName(organizationUrl);
-var projectName = Environment.GetEnvironmentVariable("AZDO_PROJECT_NAME") ?? projectId;
+var projectName = OptionalSetting("AZDO_PROJECT_NAME") ?? projectId;
 using var httpClient = new HttpClient();
 httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
     authScheme,
@@ -65,24 +77,29 @@ httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
         : accessToken);
 httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, eventArgs) =>
+{
+    eventArgs.Cancel = true;
+    cancellation.Cancel();
+};
+var cancellationToken = cancellation.Token;
+
+var reader = new AzureDevOpsReader(httpClient, organizationUrl, organization);
 var repositoryCount = 0;
 var alertCount = 0;
 
-await foreach (var repository in GetRepositoriesAsync(httpClient, organizationUrl, projectId))
+foreach (var repositoryId in await reader.GetGhasRepositoriesAsync(projectId, cancellationToken))
 {
     repositoryCount++;
-    await foreach (var alert in GetActiveAlertsAsync(
-                       httpClient,
-                       organization,
-                       projectId,
-                       repository.RepositoryId))
+    await foreach (var alert in reader.GetActiveAlertsAsync(projectId, repositoryId, cancellationToken))
     {
         var envelope = InitialLoadEnvelopeFactory.Create(
             alert,
             organizationUrl,
             projectId,
             projectName,
-            repository.RepositoryId,
+            repositoryId,
             includeLocations);
         using var envelopeDocument = JsonDocument.Parse(envelope);
         var eventId = envelopeDocument.RootElement.GetProperty("id").GetString()
@@ -90,7 +107,7 @@ await foreach (var repository in GetRepositoriesAsync(httpClient, organizationUr
 
         if (webhookPublisher is not null)
         {
-            await webhookPublisher.PublishAsync(envelope, eventId);
+            await webhookPublisher.PublishAsync(envelope, eventId, cancellationToken);
         }
         else if (sender is not null)
         {
@@ -99,7 +116,7 @@ await foreach (var repository in GetRepositoriesAsync(httpClient, organizationUr
                 MessageId = eventId,
                 ContentType = "application/json"
             };
-            await sender.SendMessageAsync(message);
+            await sender.SendMessageAsync(message, cancellationToken);
         }
         else
         {
@@ -111,12 +128,15 @@ await foreach (var repository in GetRepositoriesAsync(httpClient, organizationUr
 }
 
 Console.WriteLine(
-    $"Published {alertCount} active alerts from {repositoryCount} repositories in project {projectName}.");
+    $"Published {alertCount} active alerts from {repositoryCount} Advanced Security-enabled repositories in project {projectName}.");
 
-static string RequiredEnvironmentVariable(string name) =>
-    Environment.GetEnvironmentVariable(name) is { Length: > 0 } value
-        ? value
-        : throw new InvalidOperationException($"Required environment variable {name} is not set.");
+string? OptionalSetting(string name) =>
+    configuration[name] is { Length: > 0 } value ? value : null;
+
+string RequiredSetting(string name) =>
+    OptionalSetting(name)
+        ?? throw new InvalidOperationException(
+            $"Required setting {name} is not set. Provide it in appsettings.json, user secrets, an environment variable or --{name}.");
 
 static string GetOrganizationName(string organizationUrl)
 {
@@ -130,74 +150,3 @@ static string GetOrganizationName(string organizationUrl)
     return uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()
         ?? throw new InvalidOperationException("AZDO_ORG_URL must include an organization name.");
 }
-
-static async IAsyncEnumerable<RepositoryInfo> GetRepositoriesAsync(
-    HttpClient client,
-    string organizationUrl,
-    string projectId)
-{
-    var url = $"{organizationUrl}/{Uri.EscapeDataString(projectId)}/_apis/git/repositories?api-version=7.1";
-    using var response = await client.GetAsync(url);
-    await EnsureSuccessAsync(response, "listing project repositories");
-    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-
-    foreach (var repository in document.RootElement.GetProperty("value").EnumerateArray())
-    {
-        if (repository.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } repositoryId)
-        {
-            yield return new RepositoryInfo(repositoryId);
-        }
-    }
-}
-
-static async IAsyncEnumerable<JsonElement> GetActiveAlertsAsync(
-    HttpClient client,
-    string organization,
-    string projectId,
-    string repositoryId)
-{
-    string? continuationToken = null;
-    do
-    {
-        var query =
-            $"criteria.states=Active&criteria.onlyDefaultBranch=false&top=1000&api-version=7.2-preview.1";
-        if (!string.IsNullOrEmpty(continuationToken))
-        {
-            query += $"&continuationToken={Uri.EscapeDataString(continuationToken)}";
-        }
-
-        var url =
-            $"https://advsec.dev.azure.com/{Uri.EscapeDataString(organization)}/{Uri.EscapeDataString(projectId)}/_apis/alert/repositories/{Uri.EscapeDataString(repositoryId)}/alerts?{query}";
-        using var response = await client.GetAsync(url);
-        await EnsureSuccessAsync(response, $"listing alerts for repository {repositoryId}");
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var page = document.RootElement.GetProperty("value")
-            .EnumerateArray()
-            .Select(alert => alert.Clone())
-            .ToArray();
-
-        foreach (var alert in page)
-        {
-            if (alert.TryGetProperty("state", out var state) &&
-                string.Equals(state.GetString(), "Active", StringComparison.OrdinalIgnoreCase))
-            {
-                yield return alert;
-            }
-        }
-
-        continuationToken = response.Headers.TryGetValues("x-ms-continuationtoken", out var values)
-            ? values.FirstOrDefault()
-            : null;
-    } while (!string.IsNullOrWhiteSpace(continuationToken));
-}
-
-static async Task EnsureSuccessAsync(HttpResponseMessage response, string operation)
-{
-    if (!response.IsSuccessStatusCode)
-    {
-        throw new HttpRequestException(
-            $"Azure DevOps returned HTTP {(int)response.StatusCode} while {operation}.");
-    }
-}
-
-internal sealed record RepositoryInfo(string RepositoryId);
