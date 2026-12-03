@@ -1,114 +1,221 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="640" viewBox="0 0 1440 640" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
   <title id="title">GHAS to Sentinel at a glance</title>
-  <desc id="description">Key facts about the integration: three Advanced Security event types, two delivery modes with webhook as default, two Azure Functions in one Function App, one custom Sentinel table, at-least-once delivery deduplicated by EventId, and managed identity for the queue and ingestion, with a Function key only on webhook ingress. Four stages: connect, receive, process and investigate, plus two Azure Pipelines that create and audit hooks for every GHAS-enabled project, and a backfill tool for active alerts.</desc>
+  <desc id="description">Key facts about the integration: three Advanced Security alert event types (created, state-changed, updated); two delivery modes, webhook by default and Service Bus as an option; two Azure Functions, ReceiveGhasAlert and ProcessGhasAlert; one custom Sentinel table, GHASAlerts_CL, ingested through a data collection rule, plus a workbook and an analytics rule; at-least-once delivery deduplicated by EventId; and managed identity for the queue and ingestion, with a Function key only on webhook ingress. Four stages: connect service hooks on every GHAS-enabled project, receive through a key-authenticated webhook that validates and enqueues, process from the Service Bus queue with normalization, allowlist, retry and dead-lettering, and investigate in Sentinel through Logs Ingestion, the workbook and incidents. Supporting tools: the create-ghas-service-hooks.yml pipeline creates missing hooks (dry run by default, never overwrites), the audit-ghas-sentinel.yml pipeline runs a read-only, credential-free coverage check, and Ghas.Sentinel.Backfill seeds already-active alerts through the same webhook with deterministic IDs.</desc>
   <defs>
-    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
-      <path d="M0,0 L0,6 L9,3 z" fill="#0078d4"/>
-    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#3b2f86" flood-opacity="0.10"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8a86a8"/></marker>
     <style>
-      text { font-family: Segoe UI, Arial, sans-serif; fill: #172b4d; }
-      .heading { font-size: 30px; font-weight: 700; }
-      .sub { font-size: 17px; fill: #526170; }
-      .big { font-size: 54px; font-weight: 700; fill: #0067b8; }
-      .stat { font-size: 17px; font-weight: 600; }
-      .small { font-size: 15px; fill: #526170; }
-      .stage { font-size: 20px; font-weight: 700; }
-      .num { font-size: 15px; font-weight: 700; fill: #ffffff; }
-      .tile { fill: #f3f8fd; stroke: #cfe4fa; stroke-width: 2; }
-      .node { fill: #cfe4fa; stroke: #0078d4; stroke-width: 2; }
-      .tool { fill: #fff4e0; stroke: #c77700; stroke-width: 2; }
-      .flow { fill: none; stroke: #0078d4; stroke-width: 3; marker-end: url(#arrow); }
-      .dash { fill: none; stroke: #c77700; stroke-width: 2; stroke-dasharray: 7 6; marker-end: url(#arrow); }
+      text { font-family: 'Segoe UI', 'Segoe UI Variable', 'Helvetica Neue', Arial, sans-serif; fill: #1b1a3a; }
+      .title { font-size: 42px; font-weight: 700; fill: #1b1a3a; }
+      .subtitle { font-size: 20px; fill: #5c5a7a; }
+      .card-title { font-size: 22px; font-weight: 600; }
+      .tile-title { font-size: 20px; font-weight: 600; }
+      .tool-title { font-size: 20px; font-weight: 600; }
+      .body { font-size: 17px; fill: #44425e; }
+      .small { font-size: 15px; fill: #5c5a7a; }
+      .section { font-size: 15px; font-weight: 700; fill: #5c5a7a; letter-spacing: 1.5px; }
+      .stat { font-size: 52px; font-weight: 700; }
+      .num { font-size: 17px; font-weight: 700; fill: #ffffff; }
+      .card { fill: #ffffff; stroke: #e7e3f6; stroke-width: 1; }
+      .ic { fill: none; stroke-width: 2.75; stroke-linecap: round; stroke-linejoin: round; }
+      .flow { fill: none; stroke: #8a86a8; stroke-width: 2.5; }
     </style>
   </defs>
-  <rect width="1440" height="640" rx="16" fill="#ffffff"/>
-  <text x="40" y="58" class="heading">GHAS to Sentinel at a glance</text>
-  <text x="40" y="88" class="sub">Azure DevOps Advanced Security alerts, streamed into an existing Microsoft Sentinel workspace.</text>
 
+  <rect width="1600" height="900" rx="24" fill="#f8f7fd"/>
+  <circle cx="1560" cy="40" r="220" fill="#efeafb" opacity="0.6"/>
+  <circle cx="30" cy="890" r="170" fill="#efeafb" opacity="0.6"/>
+
+  <text x="64" y="100" class="title">GHAS to Sentinel at a glance</text>
+  <text x="64" y="140" class="subtitle">Azure DevOps Advanced Security alerts, streamed into an existing Microsoft Sentinel workspace.</text>
+
+  <!-- Stat tiles -->
   <g>
-    <rect class="tile" x="40" y="115" width="215" height="170" rx="14"/>
-    <text x="65" y="185" class="big">3</text>
-    <text x="65" y="220" class="stat">alert event types</text>
-    <text x="65" y="246" class="small">created · state-changed</text>
-    <text x="65" y="268" class="small">· updated</text>
-
-    <rect class="tile" x="275" y="115" width="215" height="170" rx="14"/>
-    <text x="300" y="185" class="big">2</text>
-    <text x="300" y="220" class="stat">delivery modes</text>
-    <text x="300" y="246" class="small">Webhook (default)</text>
-    <text x="300" y="268" class="small">Service Bus (optional)</text>
-
-    <rect class="tile" x="510" y="115" width="215" height="170" rx="14"/>
-    <text x="535" y="185" class="big">2</text>
-    <text x="535" y="220" class="stat">Azure Functions</text>
-    <text x="535" y="246" class="small">ReceiveGhasAlert</text>
-    <text x="535" y="268" class="small">ProcessGhasAlert</text>
-
-    <rect class="tile" x="745" y="115" width="215" height="170" rx="14"/>
-    <text x="770" y="185" class="big">1</text>
-    <text x="770" y="220" class="stat">custom table</text>
-    <text x="770" y="246" class="small">GHASAlerts_CL via DCR</text>
-    <text x="770" y="268" class="small">+ workbook + rule</text>
-
-    <rect class="tile" x="980" y="115" width="200" height="170" rx="14"/>
-    <text x="1005" y="185" class="big">≥1</text>
-    <text x="1005" y="220" class="stat">delivery</text>
-    <text x="1005" y="246" class="small">at least once;</text>
-    <text x="1005" y="268" class="small">dedupe by EventId</text>
-
-    <rect class="tile" x="1200" y="115" width="200" height="170" rx="14"/>
-    <text x="1225" y="185" class="big">MI</text>
-    <text x="1225" y="220" class="stat">managed identity</text>
-    <text x="1225" y="246" class="small">queue + ingestion; key</text>
-    <text x="1225" y="268" class="small">only on webhook ingress</text>
+    <rect class="card" x="64" y="176" width="227" height="210" rx="16" filter="url(#shadow)"/>
+    <rect x="64" y="176" width="227" height="6" rx="3" fill="#0f6cbd"/>
+    <rect x="84" y="200" width="56" height="56" rx="14" fill="#e8f1fb"/>
+    <g transform="translate(84 200)" stroke="#0f6cbd" fill="#0f6cbd">
+      <path class="ic" d="M28 11 L42 16 V27 C42 36 36 42 28 46 C20 42 14 36 14 27 V16 Z"/>
+      <path class="ic" d="M28 21 V30"/>
+      <circle cx="28" cy="36" r="2" stroke="none"/>
+    </g>
+    <text x="156" y="246" class="stat" style="fill:#0f6cbd">3</text>
+    <text x="84" y="296" class="tile-title">alert event types</text>
+    <text x="84" y="326" class="small">created · updated</text>
+    <text x="84" y="348" class="small">state-changed</text>
   </g>
 
   <g>
-    <rect class="node" x="40" y="330" width="300" height="110" rx="12"/>
-    <circle cx="72" cy="362" r="16" fill="#0078d4"/><text x="66" y="368" class="num">1</text>
-    <text x="100" y="369" class="stage">Connect</text>
-    <text x="60" y="400" class="small">Service hooks on every</text>
-    <text x="60" y="422" class="small">GHAS-enabled project</text>
-    <path class="flow" d="M340 385 H390"/>
-
-    <rect class="node" x="390" y="330" width="300" height="110" rx="12"/>
-    <circle cx="422" cy="362" r="16" fill="#0078d4"/><text x="416" y="368" class="num">2</text>
-    <text x="450" y="369" class="stage">Receive</text>
-    <text x="410" y="400" class="small">Key-authenticated webhook</text>
-    <text x="410" y="422" class="small">validates, then enqueues</text>
-    <path class="flow" d="M690 385 H740"/>
-
-    <rect class="node" x="740" y="330" width="300" height="110" rx="12"/>
-    <circle cx="772" cy="362" r="16" fill="#0078d4"/><text x="766" y="368" class="num">3</text>
-    <text x="800" y="369" class="stage">Process</text>
-    <text x="760" y="400" class="small">Service Bus queue → normalize,</text>
-    <text x="760" y="422" class="small">allowlist, retry, dead-letter</text>
-    <path class="flow" d="M1040 385 H1090"/>
-
-    <rect class="node" x="1090" y="330" width="310" height="110" rx="12"/>
-    <circle cx="1122" cy="362" r="16" fill="#0078d4"/><text x="1116" y="368" class="num">4</text>
-    <text x="1150" y="369" class="stage">Investigate</text>
-    <text x="1110" y="400" class="small">Logs Ingestion → Sentinel</text>
-    <text x="1110" y="422" class="small">workbook and incidents</text>
+    <rect class="card" x="313" y="176" width="227" height="210" rx="16" filter="url(#shadow)"/>
+    <rect x="313" y="176" width="227" height="6" rx="3" fill="#ca5010"/>
+    <rect x="333" y="200" width="56" height="56" rx="14" fill="#fcefe7"/>
+    <g transform="translate(333 200)" stroke="#ca5010">
+      <rect class="ic" x="13" y="17" width="30" height="22" rx="3"/>
+      <path class="ic" d="M14 19 L28 30 L42 19"/>
+    </g>
+    <text x="405" y="246" class="stat" style="fill:#ca5010">2</text>
+    <text x="333" y="296" class="tile-title">delivery modes</text>
+    <text x="333" y="326" class="small">Webhook (default)</text>
+    <text x="333" y="348" class="small">Service Bus (optional)</text>
   </g>
 
   <g>
-    <rect class="tool" x="40" y="490" width="420" height="110" rx="12"/>
-    <text x="62" y="526" class="stage">create-ghas-service-hooks.yml</text>
-    <text x="62" y="556" class="small">Finds GHAS-enabled projects and creates missing</text>
-    <text x="62" y="578" class="small">hooks. Dry run by default; never overwrites.</text>
-    <path class="dash" d="M190 490 V445"/>
+    <rect class="card" x="562" y="176" width="227" height="210" rx="16" filter="url(#shadow)"/>
+    <rect x="562" y="176" width="227" height="6" rx="3" fill="#8764b8"/>
+    <rect x="582" y="200" width="56" height="56" rx="14" fill="#f1ecf8"/>
+    <g transform="translate(582 200)">
+      <path d="M31 10 L17 31 H27 L24 46 L39 24 H29 Z" fill="#8764b8" stroke="#8764b8" stroke-width="1.5" stroke-linejoin="round"/>
+    </g>
+    <text x="654" y="246" class="stat" style="fill:#8764b8">2</text>
+    <text x="582" y="296" class="tile-title">Azure Functions</text>
+    <text x="582" y="326" class="small">ReceiveGhasAlert</text>
+    <text x="582" y="348" class="small">ProcessGhasAlert</text>
+  </g>
 
-    <rect class="tool" x="510" y="490" width="420" height="110" rx="12"/>
-    <text x="532" y="526" class="stage">audit-ghas-sentinel.yml</text>
-    <text x="532" y="556" class="small">Read-only coverage check for every repository</text>
-    <text x="532" y="578" class="small">and event; credential-free JSON report.</text>
-    <path class="dash" d="M510 545 H470 V445 H300"/>
+  <g>
+    <rect class="card" x="811" y="176" width="227" height="210" rx="16" filter="url(#shadow)"/>
+    <rect x="811" y="176" width="227" height="6" rx="3" fill="#107c10"/>
+    <rect x="831" y="200" width="56" height="56" rx="14" fill="#e7f3e7"/>
+    <g transform="translate(831 200)" stroke="#107c10">
+      <ellipse class="ic" cx="28" cy="17" rx="12" ry="4.5"/>
+      <path class="ic" d="M16 17 V39 A12 4.5 0 0 0 40 39 V17"/>
+      <path class="ic" d="M16 28 A12 4.5 0 0 0 40 28"/>
+    </g>
+    <text x="903" y="246" class="stat" style="fill:#107c10">1</text>
+    <text x="831" y="296" class="tile-title">custom table</text>
+    <text x="831" y="326" class="small">GHASAlerts_CL via DCR</text>
+    <text x="831" y="348" class="small">+ workbook + rule</text>
+  </g>
 
-    <rect class="tool" x="980" y="490" width="420" height="110" rx="12"/>
-    <text x="1002" y="526" class="stage">Ghas.Sentinel.Backfill</text>
-    <text x="1002" y="556" class="small">Seeds alerts that are already active through</text>
-    <text x="1002" y="578" class="small">the same webhook, with deterministic IDs.</text>
-    <path class="dash" d="M1100 490 V465 H540 V445"/>
+  <g>
+    <rect class="card" x="1060" y="176" width="227" height="210" rx="16" filter="url(#shadow)"/>
+    <rect x="1060" y="176" width="227" height="6" rx="3" fill="#038387"/>
+    <rect x="1080" y="200" width="56" height="56" rx="14" fill="#e3f4f4"/>
+    <g transform="translate(1080 200)" stroke="#038387">
+      <circle class="ic" cx="28" cy="28" r="14"/>
+      <path class="ic" d="M21 28 L26 33 L35 23"/>
+    </g>
+    <text x="1152" y="246" class="stat" style="fill:#038387">≥1</text>
+    <text x="1080" y="296" class="tile-title">delivery</text>
+    <text x="1080" y="326" class="small">at least once;</text>
+    <text x="1080" y="348" class="small">dedupe by EventId</text>
+  </g>
+
+  <g>
+    <rect class="card" x="1309" y="176" width="227" height="210" rx="16" filter="url(#shadow)"/>
+    <rect x="1309" y="176" width="227" height="6" rx="3" fill="#c19c00"/>
+    <rect x="1329" y="200" width="56" height="56" rx="14" fill="#fbf6dd"/>
+    <g transform="translate(1329 200)" stroke="#c19c00">
+      <circle class="ic" cx="20" cy="28" r="7"/>
+      <path class="ic" d="M27 28 H43 M38 28 V34 M43 28 V33"/>
+    </g>
+    <text x="1401" y="246" class="stat" style="fill:#c19c00">MI</text>
+    <text x="1329" y="296" class="tile-title">managed identity</text>
+    <text x="1329" y="326" class="small">queue + ingestion; key</text>
+    <text x="1329" y="348" class="small">only on webhook ingress</text>
+  </g>
+
+  <!-- Stages -->
+  <text x="64" y="432" class="section">HOW IT FLOWS</text>
+  <g>
+    <rect class="card" x="64" y="448" width="332" height="176" rx="16" filter="url(#shadow)"/>
+    <circle cx="101" cy="485" r="17" fill="#0f6cbd"/><text x="101" y="491" class="num" text-anchor="middle">1</text>
+    <text x="130" y="493" class="card-title">Connect</text>
+    <rect x="320" y="464" width="56" height="56" rx="14" fill="#e8f1fb"/>
+    <g transform="translate(320 464)" stroke="#0f6cbd">
+      <circle class="ic" cx="28" cy="28" r="14"/>
+      <ellipse class="ic" cx="28" cy="28" rx="6" ry="14"/>
+      <path class="ic" d="M14 28 H42"/>
+    </g>
+    <text x="84" y="562" class="body">Service hooks on every</text>
+    <text x="84" y="588" class="body">GHAS-enabled project</text>
+  </g>
+  <path class="flow" d="M398 536 H440" marker-end="url(#arrow)"/>
+
+  <g>
+    <rect class="card" x="444" y="448" width="332" height="176" rx="16" filter="url(#shadow)"/>
+    <circle cx="481" cy="485" r="17" fill="#8764b8"/><text x="481" y="491" class="num" text-anchor="middle">2</text>
+    <text x="510" y="493" class="card-title">Receive</text>
+    <rect x="700" y="464" width="56" height="56" rx="14" fill="#f1ecf8"/>
+    <g transform="translate(700 464)">
+      <path d="M31 10 L17 31 H27 L24 46 L39 24 H29 Z" fill="#8764b8" stroke="#8764b8" stroke-width="1.5" stroke-linejoin="round"/>
+    </g>
+    <text x="464" y="562" class="body">Key-authenticated webhook</text>
+    <text x="464" y="588" class="body">validates, then enqueues</text>
+  </g>
+  <path class="flow" d="M778 536 H820" marker-end="url(#arrow)"/>
+
+  <g>
+    <rect class="card" x="824" y="448" width="332" height="176" rx="16" filter="url(#shadow)"/>
+    <circle cx="861" cy="485" r="17" fill="#038387"/><text x="861" y="491" class="num" text-anchor="middle">3</text>
+    <text x="890" y="493" class="card-title">Process</text>
+    <rect x="1080" y="464" width="56" height="56" rx="14" fill="#e3f4f4"/>
+    <g transform="translate(1080 464)" stroke="#038387">
+      <rect class="ic" x="14" y="13" width="28" height="7" rx="2"/>
+      <rect class="ic" x="14" y="24.5" width="28" height="7" rx="2"/>
+      <rect class="ic" x="14" y="36" width="28" height="7" rx="2"/>
+    </g>
+    <text x="844" y="562" class="body">Service Bus queue → normalize,</text>
+    <text x="844" y="588" class="body">allowlist, retry, dead-letter</text>
+  </g>
+  <path class="flow" d="M1158 536 H1200" marker-end="url(#arrow)"/>
+
+  <g>
+    <rect class="card" x="1204" y="448" width="332" height="176" rx="16" filter="url(#shadow)"/>
+    <circle cx="1241" cy="485" r="17" fill="#107c10"/><text x="1241" y="491" class="num" text-anchor="middle">4</text>
+    <text x="1270" y="493" class="card-title">Investigate</text>
+    <rect x="1460" y="464" width="56" height="56" rx="14" fill="#e7f3e7"/>
+    <g transform="translate(1460 464)" stroke="#107c10">
+      <circle class="ic" cx="25" cy="25" r="10"/>
+      <path class="ic" d="M32.5 32.5 L42 42"/>
+    </g>
+    <text x="1224" y="562" class="body">Logs Ingestion → Sentinel</text>
+    <text x="1224" y="588" class="body">workbook and incidents</text>
+  </g>
+
+  <!-- Supporting tools -->
+  <text x="64" y="670" class="section">SUPPORTING TOOLS</text>
+  <g>
+    <rect class="card" x="64" y="686" width="469" height="170" rx="16" filter="url(#shadow)"/>
+    <rect x="64" y="702" width="6" height="138" rx="3" fill="#ca5010"/>
+    <rect x="88" y="706" width="56" height="56" rx="14" fill="#fcefe7"/>
+    <g transform="translate(88 706)" stroke="#ca5010">
+      <circle class="ic" cx="28" cy="28" r="14"/>
+      <path class="ic" d="M28 21 V35 M21 28 H35"/>
+    </g>
+    <text x="160" y="732" class="tool-title">create-ghas-service-hooks.yml</text>
+    <text x="160" y="756" class="small">Azure Pipeline</text>
+    <text x="88" y="796" class="body">Creates missing hooks for GHAS-enabled projects.</text>
+    <text x="88" y="822" class="body">Dry run by default; never overwrites.</text>
+  </g>
+
+  <g>
+    <rect class="card" x="565" y="686" width="469" height="170" rx="16" filter="url(#shadow)"/>
+    <rect x="565" y="702" width="6" height="138" rx="3" fill="#ca5010"/>
+    <rect x="589" y="706" width="56" height="56" rx="14" fill="#fcefe7"/>
+    <g transform="translate(589 706)" stroke="#ca5010">
+      <path class="ic" d="M18 11 H32 L39 18 V45 H18 Z"/>
+      <path class="ic" d="M32 11 V18 H39"/>
+      <path class="ic" d="M23 32 L27 36 L34 27"/>
+    </g>
+    <text x="661" y="732" class="tool-title">audit-ghas-sentinel.yml</text>
+    <text x="661" y="756" class="small">Azure Pipeline</text>
+    <text x="589" y="796" class="body">Read-only coverage check for every repository</text>
+    <text x="589" y="822" class="body">and event; credential-free JSON report.</text>
+  </g>
+
+  <g>
+    <rect class="card" x="1066" y="686" width="470" height="170" rx="16" filter="url(#shadow)"/>
+    <rect x="1066" y="702" width="6" height="138" rx="3" fill="#ca5010"/>
+    <rect x="1090" y="706" width="56" height="56" rx="14" fill="#fcefe7"/>
+    <g transform="translate(1090 706)" stroke="#ca5010">
+      <rect class="ic" x="11" y="14" width="34" height="28" rx="4"/>
+      <path class="ic" d="M18 23 L23 28 L18 33"/>
+      <path class="ic" d="M27 34 H36"/>
+    </g>
+    <text x="1162" y="732" class="tool-title">Ghas.Sentinel.Backfill</text>
+    <text x="1162" y="756" class="small">.NET command-line tool</text>
+    <text x="1090" y="796" class="body">Seeds alerts that are already active through</text>
+    <text x="1090" y="822" class="body">the same webhook, with deterministic IDs.</text>
   </g>
 </svg>

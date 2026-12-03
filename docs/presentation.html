@@ -185,7 +185,7 @@
     .diagram-slide h2 { max-width: none; margin-bottom: .6rem; font-size: clamp(2rem, 3.8vw, 3.4rem); }
     .diagram-slide .intro { max-width: 58rem; font-size: 1rem; }
     .infographic-slide { display: block; margin: 1rem 0 0; padding: 0; border: 0; background: none; box-shadow: none; }
-    .infographic-slide img { display: block; width: 100%; max-height: 62vh; height: auto; margin: 0 auto; object-fit: contain; border-radius: 1rem; background: #f7f9fc; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); }
+    .infographic-slide img { display: block; width: 100%; max-height: 56vh; height: auto; margin: 0 auto; object-fit: contain; border-radius: 1rem; background: #f7f9fc; box-shadow: 0 6px 20px rgba(0, 0, 0, .14); }
     .infographic-slide figcaption { margin-top: .6rem; }
     .presenting .slide.diagram-slide { grid-template-rows: minmax(0, 1fr); align-content: stretch; padding: 36px 56px; }
     .presenting .diagram-slide .kicker { margin-bottom: 8px; }
@@ -195,7 +195,7 @@
     .presenting .infographic-slide { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin-top: 16px; }
     .presenting .infographic-slide img { flex: 1 1 0; width: 100%; min-height: 0; max-height: none; object-fit: contain; background: none; box-shadow: none; }
     .presenting .infographic-slide figcaption { flex: none; margin-top: 10px; font-size: 15px; }
-    .architecture, .processing { margin: 1.25rem 0 0; }
+    .architecture { margin: 1.25rem 0 0; }
     .architecture-grid { display: grid; grid-template-columns: minmax(0, .95fr) 1.25rem minmax(0, 1.22fr) 1.25rem minmax(0, 1.32fr); gap: .4rem; align-items: stretch; }
     .architecture-group { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: .75rem; border: 1px solid var(--cp-border-strong); border-radius: .625rem; }
     .architecture-group > h3 { margin: 0 0 .65rem; color: var(--cp-text-soft); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; }
@@ -209,18 +209,7 @@
     .diagram-arrow { display: grid; place-items: center; color: var(--cp-accent); font-size: 1.2rem; font-weight: 700; }
     .architecture-output { margin: .65rem 0 0; color: var(--cp-text-soft); font-size: .75rem; line-height: 1.35; }
     .architecture-output span { color: var(--cp-accent); font-weight: 700; }
-    .architecture figcaption, .processing figcaption { margin-top: .8rem; color: var(--cp-text-soft); font-size: .82rem; }
-    .process-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; margin: 0; padding: 0; list-style: none; }
-    .process-steps li { position: relative; min-width: 0; padding: 1rem; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); }
-    .process-steps li:not(:last-child)::after { content: "\2192"; position: absolute; top: 50%; right: -1.25rem; color: var(--cp-accent); font-size: 1.15rem; font-weight: 700; transform: translateY(-50%); }
-    .process-steps strong, .process-steps small { display: block; }
-    .process-steps strong { margin-top: .5rem; font-size: .95rem; }
-    .process-steps small { margin-top: .25rem; color: var(--cp-text-soft); font-size: .8rem; }
-    .process-fork { display: block; width: 100%; height: 2rem; color: var(--cp-accent); }
-    .process-outcomes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-    .process-outcome { padding: .85rem 1rem; border: 1px solid var(--cp-border); border-left: .25rem solid var(--cp-accent); border-radius: .625rem; background: var(--cp-surface-soft); }
-    .process-outcome strong { display: block; font-size: .9rem; }
-    .process-outcome p { margin: .25rem 0 0; color: var(--cp-text-soft); font-size: .82rem; }
+    .architecture figcaption { margin-top: .8rem; color: var(--cp-text-soft); font-size: .82rem; }
     .process-label { display: block; margin-bottom: .25rem; color: var(--cp-accent); font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
     .guardrails { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
     .guardrails span { padding: .4rem .65rem; border: 1px solid var(--cp-border); border-radius: .625rem; color: var(--cp-text-soft); font-size: .8rem; }
@@ -271,11 +260,7 @@
     @container (max-width: 570px) {
       .slide { padding: 1.5rem; }
       h2 { font-size: clamp(2.2rem, 10vw, 3.2rem); }
-      .next-steps, .process-steps, .process-outcomes { grid-template-columns: 1fr; }
-      .process-steps { gap: 1rem; }
-      .process-steps li:not(:last-child)::after { content: "\2193"; top: auto; right: auto; bottom: -1.15rem; left: 1.65rem; transform: none; line-height: 1; }
-      .process-fork { display: none; }
-      .process-outcomes { margin-top: 1rem; }
+      .next-steps { grid-template-columns: 1fr; }
       .next-steps .tile { min-height: 0; }
     }
     @media (max-width: 600px) {
@@ -392,7 +377,7 @@
           <h2>From alerts to <em>investigation.</em></h2>
           <p class="intro">Live events and active-alert backfill share one path into Microsoft Sentinel.</p>
           <figure class="architecture infographic-slide">
-            <img src="assets/webhook-architecture.svg" alt="Azure DevOps and the backfill tool send HTTPS requests to ReceiveGhasAlert, which enqueues with managed identity and returns 202. ProcessGhasAlert consumes the queue and ingests into Sentinel." width="1440" height="570" decoding="async">
+            <img src="assets/webhook-architecture.svg" alt="Azure DevOps and the backfill tool send HTTPS requests to ReceiveGhasAlert, which enqueues with managed identity and returns 202. ProcessGhasAlert consumes the queue and ingests into Sentinel through the DCR into GHASAlerts_CL. An optional Service Bus service hook can send directly to the queue." width="1600" height="900" decoding="async">
             <figcaption>Two Functions in one app: public authenticated ingress, optional private backends. <a href="architecture.excalidraw" download>Download the editable diagram</a>.</figcaption>
           </figure>
         </div>
@@ -403,17 +388,9 @@
           <p class="kicker">Processing flow &amp; resilience</p>
           <h2>Deliver, retry, <em>investigate.</em></h2>
           <p class="intro">Every queued event follows the same processing path, with explicit outcomes for success and failure.</p>
-          <figure class="processing infographic-slide">
-            <ol class="process-steps">
-              <li><span class="number">01</span><strong>Authenticate and validate</strong><small>Function key, supported event, valid JSON envelope, 192 KiB maximum.</small></li>
-              <li><span class="number">02</span><strong>Enqueue, then acknowledge</strong><small>Managed identity sends to ghas. Event ID becomes MessageId. Only then return HTTP 202.</small></li>
-              <li><span class="number">03</span><strong>Normalize and ingest</strong><small>Queue Function applies privacy settings and uploads through the DCR. Complete the message after success.</small></li>
-            </ol>
-            <div class="process-outcomes">
-              <div class="process-outcome"><strong>Before enqueueing</strong><p>Reject invalid requests. Transient send failures return 503; monitor Azure DevOps delivery history and finite retries.</p></div>
-              <div class="process-outcome"><strong>After enqueueing</strong><p>Retry affected messages on processing failure; dead-letter after the delivery limit. Previously accepted records can be duplicated.</p></div>
-            </div>
-            <figcaption>Delivery is at least once; deduplicate by <code>EventId</code>. The Function identity has both queue send and receive roles. Raw transport payloads stay in the queue; privacy settings apply to Sentinel records.</figcaption>
+          <figure class="architecture infographic-slide">
+            <img src="assets/processing-flow.svg" alt="ProcessGhasAlert receives batches of up to 100 Service Bus messages, normalizes them with privacy settings and uploads them through the Logs Ingestion API; successful messages are completed explicitly, failed ones are abandoned for retry and dead-lettered after 10 deliveries." width="1600" height="900" decoding="async">
+            <figcaption>Before enqueueing, <code>ReceiveGhasAlert</code> rejects invalid requests and returns 503 on transient send failures. Delivery is at least once; deduplicate by <code>EventId</code>.</figcaption>
           </figure>
         </div>
       </section>

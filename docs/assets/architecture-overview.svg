@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
+  <title id="title">Azure components and trust boundaries</title>
+  <desc id="description">Three trust boundaries. Callers: Azure DevOps Advanced Security service hooks post over HTTPS with a Function key query parameter (Web Hooks, the default), and the backfill tool posts active alerts with the x-functions-key header. Application resource group: one Flex Consumption Function App running .NET isolated hosts ReceiveGhasAlert (HTTP trigger, POST /api/ghas/events), which enqueues events in the Service Bus queue ghas, and ProcessGhasAlert (queue trigger), which normalizes and ingests them. The queue retries delivery up to 10 times, then dead-letters; the namespace is Standard, or Premium with hub-spoke networking, and is the target of optional direct Azure Service Bus service hooks. Supporting resources: a user-assigned managed identity, a storage account for the Function host, Application Insights, and Key Vault. Existing workspace resource group, which can be in another subscription: a data collection rule in the workspace region used by the Logs Ingestion API (a data collection endpoint is added only for hub-spoke private networking), the GHASAlerts_CL custom table in the existing Sentinel-enabled Log Analytics workspace, and a Sentinel workbook with an optional analytics rule. Optional private networking: the hub-spoke privateNetwork setting adds Function VNet integration, private endpoints for Storage, Service Bus, Key Vault and the Function, and links the data collection endpoint and Application Insights to an existing Azure Monitor Private Link Scope; PRIVATE_DATA_NETWORK_ENABLED instead creates a dedicated VNet with Function VNet integration and private endpoints for Storage and Key Vault. Function ingress stays public and key-authenticated in both modes.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#3b2f86" flood-opacity="0.10"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8a86a8"/></marker>
+    <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#ca5010"/></marker>
+    <style>
+      text { font-family: 'Segoe UI', 'Segoe UI Variable', 'Helvetica Neue', Arial, sans-serif; fill: #1b1a3a; }
+      .title { font-size: 42px; font-weight: 700; }
+      .subtitle { font-size: 20px; fill: #5c5a7a; }
+      .card-title { font-size: 22px; font-weight: 600; }
+      .sub-title { font-size: 20px; font-weight: 600; }
+      .zone { font-size: 17px; font-weight: 700; fill: #5c5a7a; }
+      .body { font-size: 17px; fill: #44425e; }
+      .small { font-size: 15px; fill: #5c5a7a; }
+      .opt { font-size: 15px; fill: #ca5010; font-weight: 600; }
+      .card { fill: #ffffff; stroke: #e7e3f6; stroke-width: 1; }
+      .boundary { fill: #ffffff; fill-opacity: 0.45; stroke: #8a86a8; stroke-width: 1.5; stroke-dasharray: 8 6; }
+      .flow { fill: none; stroke: #8a86a8; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .alt { fill: none; stroke: #ca5010; stroke-width: 2.5; stroke-dasharray: 7 6; marker-end: url(#arrow-orange); }
+      .ln { fill: none; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+    <symbol id="i-shield" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e8f1fb"/><path class="ln" stroke="#0f6cbd" d="M28 12 L40 17 V27 C40 35 34 41 28 44 C22 41 16 35 16 27 V17 Z"/><path class="ln" stroke="#0f6cbd" d="M22 28 L26 32 L34 24"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#fcefe7"/><rect class="ln" stroke="#ca5010" x="12" y="15" width="32" height="26" rx="4"/><path class="ln" stroke="#ca5010" d="M19 24 L24 28 L19 32 M27 33 H35"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#f1ecf8"/><path fill="#8764b8" d="M31 10 L17 31 H27 L24 46 L39 24 H29 Z"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e3f4f4"/><rect x="14" y="13" width="28" height="8" rx="3" fill="#038387" fill-opacity="0.4"/><rect x="14" y="24" width="28" height="8" rx="3" fill="#038387" fill-opacity="0.7"/><rect x="14" y="35" width="28" height="8" rx="3" fill="#038387"/></symbol>
+    <symbol id="i-identity" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#fbf6dd"/><circle class="ln" stroke="#c19c00" cx="28" cy="21" r="7"/><path class="ln" stroke="#c19c00" d="M16 42 C16 34 21 30 28 30 C35 30 40 34 40 42"/></symbol>
+    <symbol id="i-db-blue" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e8f1fb"/><ellipse class="ln" stroke="#0f6cbd" cx="28" cy="17" rx="11" ry="4"/><path class="ln" stroke="#0f6cbd" d="M17 17 V39 C17 41.5 22 43 28 43 C34 43 39 41.5 39 39 V17 M17 28 C17 30.5 22 32 28 32 C34 32 39 30.5 39 28"/></symbol>
+    <symbol id="i-db-green" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e7f3e7"/><ellipse class="ln" stroke="#107c10" cx="28" cy="17" rx="11" ry="4"/><path class="ln" stroke="#107c10" d="M17 17 V39 C17 41.5 22 43 28 43 C34 43 39 41.5 39 39 V17 M17 28 C17 30.5 22 32 28 32 C34 32 39 30.5 39 28"/></symbol>
+    <symbol id="i-chart-purple" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#f1ecf8"/><rect x="15" y="30" width="7" height="13" rx="2" fill="#8764b8"/><rect x="25" y="21" width="7" height="22" rx="2" fill="#8764b8"/><rect x="35" y="13" width="7" height="30" rx="2" fill="#8764b8"/></symbol>
+    <symbol id="i-chart-green" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e7f3e7"/><rect x="15" y="30" width="7" height="13" rx="2" fill="#107c10"/><rect x="25" y="21" width="7" height="22" rx="2" fill="#107c10"/><rect x="35" y="13" width="7" height="30" rx="2" fill="#107c10"/></symbol>
+    <symbol id="i-key" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#fbf6dd"/><circle class="ln" stroke="#c19c00" cx="20" cy="28" r="7"/><path class="ln" stroke="#c19c00" d="M27 28 H42 M36 28 V34 M41 28 V33"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e7f3e7"/><path class="ln" stroke="#107c10" d="M18 12 H32 L38 18 V44 H18 Z M32 12 V18 H38"/><path class="ln" stroke="#107c10" d="M23 26 H33 M23 32 H33 M23 38 H30"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#fcefe7"/><circle class="ln" stroke="#ca5010" cx="28" cy="28" r="13"/><ellipse class="ln" stroke="#ca5010" cx="28" cy="28" rx="5.5" ry="13"/><path class="ln" stroke="#ca5010" d="M15 28 H41"/></symbol>
+  </defs>
+
+  <rect width="1600" height="900" rx="24" fill="#f8f7fd"/>
+  <circle cx="1540" cy="40" r="170" fill="#efeafb" opacity="0.6"/>
+  <circle cx="40" cy="880" r="140" fill="#efeafb" opacity="0.6"/>
+
+  <text x="64" y="92" class="title">Azure components and trust boundaries</text>
+  <text x="64" y="132" class="subtitle">One Function App fronts a private-capable queue; ingestion lands in your existing Sentinel workspace.</text>
+
+  <!-- Trust boundaries -->
+  <rect class="boundary" x="64" y="164" width="270" height="536" rx="18"/>
+  <text x="84" y="194" class="zone">Callers (outside Azure)</text>
+  <rect class="boundary" x="384" y="164" width="720" height="536" rx="18"/>
+  <text x="408" y="194" class="zone">Application resource group (azd environment)</text>
+  <rect class="boundary" x="1124" y="164" width="412" height="536" rx="18"/>
+  <text x="1144" y="194" class="zone">Existing workspace resource group</text>
+
+  <!-- Backfill tool -->
+  <rect class="card" x="84" y="214" width="230" height="136" rx="16" filter="url(#shadow)"/>
+  <use href="#i-terminal" x="100" y="230" width="48" height="48"/>
+  <text x="160" y="262" class="card-title" style="font-size:20px">Backfill tool</text>
+  <text x="100" y="304" class="small">Active alerts, one project</text>
+  <text x="100" y="328" class="small">x-functions-key header</text>
+
+  <!-- Azure DevOps -->
+  <rect class="card" x="84" y="368" width="230" height="312" rx="16" filter="url(#shadow)"/>
+  <rect x="84" y="368" width="6" height="312" rx="3" fill="#0f6cbd"/>
+  <use href="#i-shield" x="104" y="388" width="56" height="56"/>
+  <text x="104" y="478" class="card-title">Azure DevOps</text>
+  <text x="104" y="506" class="body">GHAS service hooks:</text>
+  <text x="104" y="530" class="body">created, state changed,</text>
+  <text x="104" y="554" class="body">updated</text>
+  <text x="104" y="586" class="small">Web Hooks (default) with</text>
+  <text x="104" y="608" class="small">?code= Function key</text>
+  <text x="104" y="644" class="opt">Optional: direct Azure</text>
+  <text x="104" y="664" class="opt">Service Bus service hooks</text>
+
+  <!-- Function App -->
+  <rect class="card" x="408" y="214" width="672" height="206" rx="16" filter="url(#shadow)"/>
+  <rect x="408" y="214" width="6" height="206" rx="3" fill="#8764b8"/>
+  <use href="#i-bolt" x="428" y="230" width="56" height="56"/>
+  <text x="500" y="256" class="card-title">Function App</text>
+  <text x="500" y="282" class="small">Flex Consumption · .NET isolated · both Functions in one app</text>
+  <rect x="428" y="306" width="306" height="98" rx="12" fill="#f1ecf8"/>
+  <text x="446" y="338" class="sub-title">ReceiveGhasAlert</text>
+  <text x="446" y="364" class="small">HTTP · POST /api/ghas/events</text>
+  <text x="446" y="388" class="small">202 only after Service Bus accepts</text>
+  <rect x="754" y="306" width="306" height="98" rx="12" fill="#f1ecf8"/>
+  <text x="772" y="338" class="sub-title">ProcessGhasAlert</text>
+  <text x="772" y="364" class="small">Service Bus queue trigger</text>
+  <text x="772" y="388" class="small">Normalizes, then ingests records</text>
+
+  <!-- Service Bus -->
+  <rect class="card" x="408" y="456" width="300" height="224" rx="16" filter="url(#shadow)"/>
+  <rect x="408" y="456" width="6" height="224" rx="3" fill="#038387"/>
+  <use href="#i-queue" x="428" y="472" width="56" height="56"/>
+  <text x="500" y="498" class="card-title">Service Bus</text>
+  <text x="500" y="522" class="small">Queue ghas</text>
+  <text x="428" y="562" class="body">Up to 10 deliveries,</text>
+  <text x="428" y="586" class="body">then dead-letter queue</text>
+  <text x="428" y="618" class="small">Standard; Premium with hub-spoke</text>
+  <text x="428" y="648" class="opt">Target of optional direct hooks</text>
+
+  <!-- Supporting resources -->
+  <rect class="card" x="740" y="456" width="340" height="50" rx="12" filter="url(#shadow)"/>
+  <use href="#i-identity" x="752" y="463" width="36" height="36"/>
+  <text x="800" y="487" class="body">User-assigned managed identity</text>
+  <rect class="card" x="740" y="514" width="340" height="50" rx="12" filter="url(#shadow)"/>
+  <use href="#i-db-blue" x="752" y="521" width="36" height="36"/>
+  <text x="800" y="545" class="body">Storage account (Function host)</text>
+  <rect class="card" x="740" y="572" width="340" height="50" rx="12" filter="url(#shadow)"/>
+  <use href="#i-chart-purple" x="752" y="579" width="36" height="36"/>
+  <text x="800" y="603" class="body">Application Insights</text>
+  <rect class="card" x="740" y="630" width="340" height="50" rx="12" filter="url(#shadow)"/>
+  <use href="#i-key" x="752" y="637" width="36" height="36"/>
+  <text x="800" y="661" class="body">Key Vault</text>
+
+  <!-- DCR -->
+  <rect class="card" x="1144" y="214" width="372" height="206" rx="16" filter="url(#shadow)"/>
+  <rect x="1144" y="214" width="6" height="206" rx="3" fill="#107c10"/>
+  <use href="#i-doc" x="1164" y="230" width="56" height="56"/>
+  <text x="1236" y="256" class="card-title">Data collection rule</text>
+  <text x="1236" y="282" class="small">Deployed in the workspace region</text>
+  <text x="1164" y="324" class="body">Logs Ingestion API, direct DCR;</text>
+  <text x="1164" y="348" class="body">Function identity can publish</text>
+  <text x="1164" y="388" class="opt">DCE only with hub-spoke</text>
+
+  <!-- Table -->
+  <rect class="card" x="1144" y="456" width="372" height="120" rx="16" filter="url(#shadow)"/>
+  <use href="#i-db-green" x="1164" y="472" width="56" height="56"/>
+  <text x="1236" y="498" class="card-title">GHASAlerts_CL</text>
+  <text x="1236" y="522" class="small">Custom table</text>
+  <text x="1164" y="558" class="body">Existing Sentinel-enabled workspace</text>
+
+  <!-- Workbook -->
+  <rect class="card" x="1144" y="600" width="372" height="80" rx="16" filter="url(#shadow)"/>
+  <use href="#i-chart-green" x="1160" y="616" width="48" height="48"/>
+  <text x="1222" y="636" class="card-title" style="font-size:20px">Sentinel workbook</text>
+  <text x="1222" y="662" class="small">+ optional analytics rule</text>
+
+  <!-- Flows -->
+  <path class="flow" d="M314 336 H426"/>
+  <path class="flow" d="M314 390 H426"/>
+  <path class="alt" d="M314 520 H406"/>
+  <path class="flow" d="M580 404 V454"/>
+  <text x="568" y="436" class="small" text-anchor="end">enqueue</text>
+  <path class="flow" d="M680 456 V438 H906 V406"/>
+  <text x="918" y="440" class="small">trigger</text>
+  <path class="flow" d="M1060 360 H1142"/>
+  <path class="flow" d="M1330 420 V454"/>
+  <path class="flow" d="M1330 576 V598"/>
+
+  <!-- Optional private networking -->
+  <rect x="64" y="724" width="1472" height="104" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="64" y="724" width="6" height="104" rx="3" fill="#ca5010"/>
+  <use href="#i-globe" x="88" y="748" width="56" height="56"/>
+  <text x="164" y="756" class="card-title">Optional private networking</text>
+  <text x="500" y="756" class="small">Function ingress stays public and key-authenticated so Azure DevOps Services can reach the webhook.</text>
+  <text x="164" y="786" class="body"><tspan font-weight="600">Hub-spoke (privateNetwork):</tspan> Function VNet integration; private endpoints for Storage, Service Bus, Key Vault and Function;</text>
+  <text x="164" y="810" class="body">DCE and Application Insights in AMPLS. <tspan font-weight="600">Dedicated (PRIVATE_DATA_NETWORK_ENABLED):</tspan> Function integration with a new VNet; Storage and Key Vault endpoints.</text>
+
+  <text x="64" y="866" class="small">Managed identity reaches the queue, storage and DCR; a Function key is used only at webhook ingress. The workspace can be in another subscription.</text>
+</svg>

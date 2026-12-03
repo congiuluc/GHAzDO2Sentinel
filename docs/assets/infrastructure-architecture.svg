@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
+  <title id="title">Infrastructure architecture</title>
+  <desc id="description">Azure resources deployed by the Bicep templates, grouped by resource group. Callers outside Azure: the backfill tool posts active alerts with the x-functions-key header, and Azure DevOps GHAS service hooks use Web Hooks with a Function key by default, or optional direct Azure Service Bus service hooks authenticated with the queue-scoped sendOnly SAS rule or a service connection. Application resource group, deployed by main.bicep: a Flex Consumption (FC1) Function App on Linux running .NET 10 isolated hosts ReceiveGhasAlert (HTTP), which enqueues to the Service Bus queue ghas, and ProcessGhasAlert (queue trigger). The Service Bus namespace is Standard, or Premium with hub-spoke networking; the queue allows up to 10 deliveries with a 14-day time to live, then dead-letters; SAS is disabled unless direct hooks use SAS. Supporting resources: a storage account with shared keys disabled, Application Insights and a Key Vault in RBAC mode. A user-assigned managed identity attached to the Function App holds Storage Blob Data Owner, Storage Blob Data Contributor, Storage Queue Data Contributor and Storage Table Data Contributor on the storage account; Azure Service Bus Data Sender and Azure Service Bus Data Receiver on the queue ghas; and Monitoring Metrics Publisher on the data collection rule in the workspace resource group. Existing workspace resource group, deployed by workspace.bicep and possibly in another subscription: a Direct data collection rule in the workspace region used by the Logs Ingestion API, fronted by a private data collection endpoint only in hub-spoke mode; the existing Sentinel-enabled Log Analytics workspace with the GHASAlerts_CL custom table, a Sentinel workbook, an optional analytics rule, and Service Bus diagnostics and Application Insights data. Networking: public by default with Function ingress always public and key-authenticated. Hub-spoke mode (privateNetwork) uses existing spoke subnets, hub private DNS zones and an existing Azure Monitor Private Link Scope: VNet integration, private endpoints for Storage, Service Bus (Premium), Key Vault and the Function, and the DCE and Application Insights linked to the AMPLS. Dedicated mode (PRIVATE_DATA_NETWORK_ENABLED) creates a 10.74.0.0/24 VNet with two /27 subnets, Function VNet integration, and private endpoints plus DNS zones for Storage and Key Vault only.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#3b2f86" flood-opacity="0.10"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8a86a8"/></marker>
+    <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#ca5010"/></marker>
+    <style>
+      text { font-family: 'Segoe UI', 'Segoe UI Variable', 'Helvetica Neue', Arial, sans-serif; fill: #1b1a3a; }
+      .title { font-size: 42px; font-weight: 700; }
+      .subtitle { font-size: 20px; fill: #5c5a7a; }
+      .card-title { font-size: 22px; font-weight: 600; }
+      .zone { font-size: 17px; font-weight: 700; fill: #5c5a7a; }
+      .body { font-size: 17px; fill: #44425e; }
+      .small { font-size: 15px; fill: #5c5a7a; }
+      .head { font-size: 15px; font-weight: 700; fill: #1b1a3a; }
+      .pilltxt { font-size: 15px; font-weight: 600; fill: #5b3f8f; }
+      .opt { font-size: 15px; fill: #ca5010; font-weight: 600; }
+      .card { fill: #ffffff; stroke: #e7e3f6; stroke-width: 1; }
+      .boundary { fill: #ffffff; fill-opacity: 0.45; stroke: #8a86a8; stroke-width: 1.5; stroke-dasharray: 8 6; }
+      .flow { fill: none; stroke: #8a86a8; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .alt { fill: none; stroke: #ca5010; stroke-width: 2.5; stroke-dasharray: 7 6; marker-end: url(#arrow-orange); }
+      .link { fill: none; stroke: #c19c00; stroke-width: 2.5; stroke-dasharray: 4 5; stroke-linecap: round; }
+      .ln { fill: none; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+    <symbol id="i-shield" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e8f1fb"/><path class="ln" stroke="#0f6cbd" d="M28 12 L40 17 V27 C40 35 34 41 28 44 C22 41 16 35 16 27 V17 Z"/><path class="ln" stroke="#0f6cbd" d="M22 28 L26 32 L34 24"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e8f1fb"/><rect class="ln" stroke="#0f6cbd" x="12" y="15" width="32" height="26" rx="4"/><path class="ln" stroke="#0f6cbd" d="M19 24 L24 28 L19 32 M27 33 H35"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#f1ecf8"/><path fill="#8764b8" d="M31 10 L17 31 H27 L24 46 L39 24 H29 Z"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e3f4f4"/><rect x="14" y="13" width="28" height="8" rx="3" fill="#038387" fill-opacity="0.4"/><rect x="14" y="24" width="28" height="8" rx="3" fill="#038387" fill-opacity="0.7"/><rect x="14" y="35" width="28" height="8" rx="3" fill="#038387"/></symbol>
+    <symbol id="i-identity" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#fbf6dd"/><circle class="ln" stroke="#c19c00" cx="28" cy="21" r="7"/><path class="ln" stroke="#c19c00" d="M16 42 C16 34 21 30 28 30 C35 30 40 34 40 42"/></symbol>
+    <symbol id="i-db-blue" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e8f1fb"/><ellipse class="ln" stroke="#0f6cbd" cx="28" cy="17" rx="11" ry="4"/><path class="ln" stroke="#0f6cbd" d="M17 17 V39 C17 41.5 22 43 28 43 C34 43 39 41.5 39 39 V17 M17 28 C17 30.5 22 32 28 32 C34 32 39 30.5 39 28"/></symbol>
+    <symbol id="i-db-green" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e7f3e7"/><ellipse class="ln" stroke="#107c10" cx="28" cy="17" rx="11" ry="4"/><path class="ln" stroke="#107c10" d="M17 17 V39 C17 41.5 22 43 28 43 C34 43 39 41.5 39 39 V17 M17 28 C17 30.5 22 32 28 32 C34 32 39 30.5 39 28"/></symbol>
+    <symbol id="i-chart-purple" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#f1ecf8"/><rect x="15" y="30" width="7" height="13" rx="2" fill="#8764b8"/><rect x="25" y="21" width="7" height="22" rx="2" fill="#8764b8"/><rect x="35" y="13" width="7" height="30" rx="2" fill="#8764b8"/></symbol>
+    <symbol id="i-key" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#fbf6dd"/><circle class="ln" stroke="#c19c00" cx="20" cy="28" r="7"/><path class="ln" stroke="#c19c00" d="M27 28 H42 M36 28 V34 M41 28 V33"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#e7f3e7"/><path class="ln" stroke="#107c10" d="M18 12 H32 L38 18 V44 H18 Z M32 12 V18 H38"/><path class="ln" stroke="#107c10" d="M23 26 H33 M23 32 H33 M23 38 H30"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 56 56"><rect width="56" height="56" rx="14" fill="#fcefe7"/><circle class="ln" stroke="#ca5010" cx="28" cy="28" r="13"/><ellipse class="ln" stroke="#ca5010" cx="28" cy="28" rx="5.5" ry="13"/><path class="ln" stroke="#ca5010" d="M15 28 H41"/></symbol>
+  </defs>
+
+  <rect width="1600" height="900" rx="24" fill="#f8f7fd"/>
+  <circle cx="1540" cy="40" r="170" fill="#efeafb" opacity="0.6"/>
+  <circle cx="40" cy="880" r="140" fill="#efeafb" opacity="0.6"/>
+
+  <text x="64" y="92" class="title">Infrastructure architecture</text>
+  <text x="64" y="132" class="subtitle">Azure resources from the Bicep templates: resource-group boundaries, managed-identity RBAC and optional private networking.</text>
+
+  <!-- Boundaries -->
+  <rect class="boundary" x="64" y="164" width="260" height="540" rx="18"/>
+  <text x="84" y="194" class="zone">Callers (outside Azure)</text>
+  <rect class="boundary" x="344" y="164" width="740" height="540" rx="18"/>
+  <text x="364" y="194" class="zone">Application resource group · main.bicep</text>
+  <rect class="boundary" x="1114" y="164" width="422" height="540" rx="18"/>
+  <text x="1134" y="194" class="zone">Existing workspace RG · workspace.bicep</text>
+
+  <!-- Backfill tool -->
+  <rect class="card" x="84" y="214" width="220" height="126" rx="16" filter="url(#shadow)"/>
+  <use href="#i-terminal" x="104" y="228" width="40" height="40"/>
+  <text x="104" y="294" class="card-title" style="font-size:20px">Backfill tool</text>
+  <text x="104" y="320" class="small">x-functions-key header</text>
+
+  <!-- Azure DevOps -->
+  <rect class="card" x="84" y="364" width="220" height="320" rx="16" filter="url(#shadow)"/>
+  <rect x="84" y="364" width="6" height="320" rx="3" fill="#0f6cbd"/>
+  <use href="#i-shield" x="104" y="384" width="48" height="48"/>
+  <text x="104" y="464" class="card-title">Azure DevOps</text>
+  <text x="104" y="492" class="body">GHAS service hooks</text>
+  <text x="104" y="522" class="small">Web Hooks (default)</text>
+  <text x="104" y="544" class="small">with a Function key</text>
+  <text x="104" y="590" class="opt">Optional: Azure</text>
+  <text x="104" y="612" class="opt">Service Bus hooks</text>
+  <text x="104" y="634" class="opt">(sendOnly SAS or</text>
+  <text x="104" y="656" class="opt">service connection)</text>
+
+  <!-- Function App -->
+  <rect class="card" x="364" y="214" width="700" height="120" rx="16" filter="url(#shadow)"/>
+  <rect x="364" y="214" width="6" height="120" rx="3" fill="#8764b8"/>
+  <use href="#i-bolt" x="384" y="224" width="44" height="44"/>
+  <text x="442" y="254" class="card-title">Function App</text>
+  <text x="604" y="253" class="small">Flex Consumption (FC1) · .NET 10 isolated · Linux</text>
+  <rect x="384" y="280" width="230" height="38" rx="10" fill="#f1ecf8"/>
+  <text x="499" y="304" class="pilltxt" text-anchor="middle">ReceiveGhasAlert · HTTP</text>
+  <rect x="634" y="280" width="290" height="38" rx="10" fill="#f1ecf8"/>
+  <text x="779" y="304" class="pilltxt" text-anchor="middle">ProcessGhasAlert · queue trigger</text>
+
+  <!-- Service Bus -->
+  <rect class="card" x="364" y="374" width="330" height="150" rx="16" filter="url(#shadow)"/>
+  <rect x="364" y="374" width="6" height="150" rx="3" fill="#038387"/>
+  <use href="#i-queue" x="384" y="386" width="44" height="44"/>
+  <text x="442" y="408" class="card-title">Service Bus</text>
+  <text x="442" y="430" class="small">Standard; Premium in hub-spoke</text>
+  <text x="384" y="462" class="body">Queue ghas: max 10 deliveries,</text>
+  <text x="384" y="486" class="body">14-day TTL, dead-letter queue</text>
+  <text x="384" y="510" class="small">SAS off unless direct hooks use SAS</text>
+
+  <!-- Supporting resources -->
+  <rect class="card" x="364" y="538" width="330" height="46" rx="12" filter="url(#shadow)"/>
+  <use href="#i-db-blue" x="376" y="543" width="36" height="36"/>
+  <text x="424" y="567" class="body">Storage · shared keys off</text>
+  <rect class="card" x="364" y="592" width="330" height="46" rx="12" filter="url(#shadow)"/>
+  <use href="#i-chart-purple" x="376" y="597" width="36" height="36"/>
+  <text x="424" y="621" class="body">Application Insights</text>
+  <rect class="card" x="364" y="646" width="330" height="46" rx="12" filter="url(#shadow)"/>
+  <use href="#i-key" x="376" y="651" width="36" height="36"/>
+  <text x="424" y="675" class="body">Key Vault · RBAC mode</text>
+
+  <!-- Managed identity and RBAC -->
+  <rect class="card" x="714" y="374" width="350" height="318" rx="16" fill="#fffdf4" filter="url(#shadow)"/>
+  <rect x="714" y="374" width="6" height="318" rx="3" fill="#c19c00"/>
+  <use href="#i-identity" x="734" y="386" width="44" height="44"/>
+  <text x="792" y="408" class="card-title">Managed identity</text>
+  <text x="792" y="430" class="small">User-assigned, on the Function App</text>
+  <text x="734" y="466" class="head">Storage account</text>
+  <text x="734" y="487" class="small">Storage Blob Data Owner</text>
+  <text x="734" y="507" class="small">Storage Blob Data Contributor</text>
+  <text x="734" y="527" class="small">Storage Queue Data Contributor</text>
+  <text x="734" y="547" class="small">Storage Table Data Contributor</text>
+  <text x="734" y="577" class="head">Service Bus queue ghas</text>
+  <text x="734" y="598" class="small">Azure Service Bus Data Sender</text>
+  <text x="734" y="618" class="small">Azure Service Bus Data Receiver</text>
+  <text x="734" y="648" class="head">Data collection rule (workspace RG)</text>
+  <text x="734" y="669" class="small">Monitoring Metrics Publisher</text>
+
+  <!-- Data collection rule -->
+  <rect class="card" x="1134" y="214" width="382" height="142" rx="16" filter="url(#shadow)"/>
+  <rect x="1134" y="214" width="6" height="142" rx="3" fill="#107c10"/>
+  <use href="#i-doc" x="1154" y="226" width="44" height="44"/>
+  <text x="1212" y="254" class="card-title">Data collection rule</text>
+  <text x="1212" y="276" class="small">Direct kind, in workspace region</text>
+  <text x="1154" y="312" class="small">Logs Ingestion API target</text>
+  <text x="1154" y="338" class="opt">Hub-spoke: private DCE in front</text>
+
+  <!-- Workspace -->
+  <rect class="card" x="1134" y="398" width="382" height="294" rx="16" filter="url(#shadow)"/>
+  <rect x="1134" y="398" width="6" height="294" rx="3" fill="#107c10"/>
+  <use href="#i-db-green" x="1154" y="410" width="44" height="44"/>
+  <text x="1212" y="436" class="card-title" style="font-size:20px">Log Analytics workspace</text>
+  <text x="1212" y="458" class="small">Existing · Sentinel-enabled</text>
+  <rect x="1154" y="474" width="342" height="44" rx="10" fill="#e7f3e7"/>
+  <text x="1172" y="502" class="body">GHASAlerts_CL custom table</text>
+  <rect x="1154" y="526" width="342" height="44" rx="10" fill="#e7f3e7"/>
+  <text x="1172" y="554" class="body">Sentinel workbook</text>
+  <rect x="1154" y="578" width="342" height="44" rx="10" fill="#e7f3e7"/>
+  <text x="1172" y="606" class="body">Analytics rule (optional)</text>
+  <rect x="1154" y="630" width="342" height="44" rx="10" fill="#f3f2f8"/>
+  <text x="1172" y="658" class="body">Service Bus + App Insights logs</text>
+
+  <!-- Flows -->
+  <path class="flow" d="M304 258 H362"/>
+  <path class="flow" d="M304 404 H334 V299 H362"/>
+  <path class="alt" d="M304 500 H362"/>
+  <path class="flow" d="M499 318 V372"/>
+  <path class="flow" d="M660 374 V320"/>
+  <path class="flow" d="M1064 290 H1132"/>
+  <path class="flow" d="M1325 356 V396"/>
+  <path class="link" d="M994 334 V374"/>
+
+  <!-- Networking options -->
+  <rect x="64" y="720" width="1472" height="130" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="64" y="720" width="6" height="130" rx="3" fill="#ca5010"/>
+  <use href="#i-globe" x="88" y="748" width="56" height="56"/>
+  <text x="160" y="768" class="card-title">Networking</text>
+  <text x="160" y="794" class="small">Function ingress stays</text>
+  <text x="160" y="816" class="small">public, key-authenticated</text>
+
+  <rect x="374" y="732" width="278" height="106" rx="12" fill="#f3f2f8"/>
+  <text x="392" y="758" class="head">Public (default)</text>
+  <text x="392" y="782" class="small">Public endpoints; managed</text>
+  <text x="392" y="805" class="small">identity + RBAC, no storage keys</text>
+
+  <rect x="666" y="732" width="444" height="106" rx="12" fill="#fcefe7"/>
+  <text x="684" y="758" class="head">Hub-spoke · privateNetwork (existing hub)</text>
+  <text x="684" y="782" class="small">VNet integration; private endpoints for Storage,</text>
+  <text x="684" y="805" class="small">Service Bus (Premium), Key Vault and Function;</text>
+  <text x="684" y="828" class="small">hub DNS zones; DCE + App Insights in AMPLS</text>
+
+  <rect x="1124" y="732" width="396" height="106" rx="12" fill="#fcefe7"/>
+  <text x="1142" y="758" class="head">Dedicated · PRIVATE_DATA_NETWORK_ENABLED</text>
+  <text x="1142" y="777" class="small">New 10.74.0.0/24 VNet, two /27 subnets;</text>
+  <text x="1142" y="795" class="small">Function VNet integration; Storage and</text>
+  <text x="1142" y="813" class="small">Key Vault private endpoints + DNS zones;</text>
+  <text x="1142" y="831" class="small">Service Bus stays public</text>
+
+  <text x="64" y="880" class="small">Two Bicep entry points: main.bicep (application RG) and workspace.bicep (existing workspace RG, which can be in another subscription).</text>
+</svg>

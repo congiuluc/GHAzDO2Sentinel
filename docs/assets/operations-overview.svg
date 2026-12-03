@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
+  <title id="title">Operations overview: keep the signal useful</title>
+  <desc id="description">Least-privilege access: the webhook uses a dedicated function-scoped key; the Function App uses managed identity for host storage, Service Bus send and receive, and DCR publishing; SAS is only for the optional Azure Service Bus service hooks and is disabled in the default webhook mode. Privacy: raw events and physical and logical locations are excluded by default; webhook privacy settings affect Sentinel records, not the original JSON stored in the queue, so restrict queue access and retention; never log request bodies, Function keys or subscription URLs containing keys. Monitoring: the Sentinel workbook shows alert triage and optional operational panels; Application Insights traces go to the Sentinel workspace; watch Service Bus metrics and the dead-letter queue; deduplicate queries with arg_max by EventId. Troubleshooting by HTTP status: 202 Accepted means Service Bus accepted the event and Sentinel ingestion is asynchronous; 400, 413 and 415 are payload problems (invalid envelope, over 192 KiB, non-JSON content type) to correct; 401 means a missing or invalid Function key; 503 is a transient Service Bus send failure, so check Data Sender RBAC and connectivity. Downstream ProcessGhasAlert failures are retried and dead-lettered after 10 deliveries. Check service-hook History and ReceiveGhasAlert invocations first; Azure DevOps retry and probation are finite. Routine governance: schedule pipelines/audit-ghas-sentinel.yml to detect missing or disabled hooks; when a new project enables GHAS rerun create-ghas-service-hooks.yml, which only adds missing hooks; rotate keys by creating a second key, updating all three subscriptions, verifying delivery and revoking the old key.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#3b2f86" flood-opacity="0.10"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8a86a8"/></marker>
+    <style>
+      text { font-family: 'Segoe UI', 'Segoe UI Variable', 'Helvetica Neue', Arial, sans-serif; fill: #1b1a3a; }
+      .title { font-size: 42px; font-weight: 700; fill: #1b1a3a; }
+      .subtitle { font-size: 20px; font-weight: 400; fill: #5c5a7a; }
+      .card-title { font-size: 22px; font-weight: 600; }
+      .body { font-size: 17px; font-weight: 400; fill: #44425e; }
+      .small { font-size: 15px; fill: #5c5a7a; }
+      .pill { font-size: 15px; font-weight: 700; fill: #ffffff; }
+      .card { fill: #ffffff; stroke: #e7e3f6; stroke-width: 1; }
+      .ic { fill: none; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+  </defs>
+  <rect width="1600" height="900" rx="24" fill="#f8f7fd"/>
+  <circle cx="1560" cy="40" r="180" fill="#efeafb" opacity="0.6"/>
+  <circle cx="30" cy="880" r="150" fill="#efeafb" opacity="0.6"/>
+
+  <text x="64" y="100" class="title">Operations: keep the signal useful</text>
+  <text x="64" y="140" class="subtitle">Security, privacy, monitoring, troubleshooting and governance for the GHAS → Sentinel pipeline</text>
+
+  <!-- Least privilege -->
+  <rect class="card" x="64" y="175" width="469" height="240" rx="16" filter="url(#shadow)"/>
+  <rect x="64" y="175" width="6" height="240" rx="3" fill="#c19c00"/>
+  <rect x="88" y="195" width="56" height="56" rx="14" fill="#fbf6dd"/>
+  <g transform="translate(116,223)" stroke="#c19c00" class="ic"><path d="M0,-15 L12,-10 V0 C12,8 6,13 0,15 C-6,13 -12,8 -12,0 V-10 Z"/><path d="M-5,0 L-1,4 L6,-4"/></g>
+  <text x="164" y="231" class="card-title">Least-privilege access</text>
+  <text class="body"><tspan x="88" y="294">Webhook: dedicated function-scoped key</tspan><tspan x="88" y="320">Managed identity for storage, queue and DCR</tspan><tspan x="88" y="346">SAS only in optional Service Bus hook mode;</tspan><tspan x="88" y="372">disabled in the default webhook mode</tspan></text>
+
+  <!-- Privacy -->
+  <rect class="card" x="565" y="175" width="469" height="240" rx="16" filter="url(#shadow)"/>
+  <rect x="565" y="175" width="6" height="240" rx="3" fill="#8764b8"/>
+  <rect x="589" y="195" width="56" height="56" rx="14" fill="#f1ecf8"/>
+  <g transform="translate(617,223)"><path d="M-6,-3 V-8 A6,6 0 0 1 6,-8 V-3" fill="none" stroke="#8764b8" stroke-width="2.8" stroke-linecap="round"/><rect x="-11" y="-3" width="22" height="17" rx="3" fill="#8764b8"/><circle cx="0" cy="5" r="2.5" fill="#f1ecf8"/></g>
+  <text x="665" y="231" class="card-title">Privacy by default</text>
+  <text class="body"><tspan x="589" y="294">Raw events and locations excluded by default</tspan><tspan x="589" y="320">Settings shape Sentinel records, not the raw</tspan><tspan x="589" y="346">queue JSON: restrict queue access/retention</tspan><tspan x="589" y="372">Never log bodies, Function keys or hook URLs</tspan></text>
+
+  <!-- Monitoring -->
+  <rect class="card" x="1066" y="175" width="470" height="240" rx="16" filter="url(#shadow)"/>
+  <rect x="1066" y="175" width="6" height="240" rx="3" fill="#107c10"/>
+  <rect x="1090" y="195" width="56" height="56" rx="14" fill="#e7f3e7"/>
+  <g transform="translate(1118,223)" fill="#107c10"><rect x="-14" y="2" width="7" height="12" rx="2"/><rect x="-3.5" y="-6" width="7" height="20" rx="2"/><rect x="7" y="-14" width="7" height="28" rx="2"/></g>
+  <text x="1166" y="231" class="card-title">Monitoring</text>
+  <text class="body"><tspan x="1090" y="294">Workbook: triage + optional operational panels</tspan><tspan x="1090" y="320">App Insights traces in the Sentinel workspace</tspan><tspan x="1090" y="346">Service Bus metrics and dead-letter queue</tspan><tspan x="1090" y="372">Dedupe queries: arg_max(…) by EventId</tspan></text>
+
+  <!-- Troubleshooting -->
+  <rect class="card" x="64" y="447" width="972" height="366" rx="16" filter="url(#shadow)"/>
+  <rect x="64" y="447" width="6" height="366" rx="3" fill="#038387"/>
+  <rect x="88" y="467" width="56" height="56" rx="14" fill="#e3f4f4"/>
+  <g transform="translate(116,495)" stroke="#038387" class="ic"><circle cx="-4" cy="-4" r="10"/><path d="M3.5,3.5 L12,12"/></g>
+  <text x="164" y="490" class="card-title">Troubleshoot by HTTP status</text>
+  <text x="164" y="514" class="small">Start with service-hook History and ReceiveGhasAlert invocations; Azure DevOps retry/probation is finite</text>
+
+  <rect x="88" y="545" width="160" height="34" rx="17" fill="#107c10"/><text x="168" y="568" class="pill" text-anchor="middle">202 Accepted</text>
+  <text x="268" y="568" class="body">Queued only after Service Bus accepts it; Sentinel ingestion is asynchronous</text>
+  <rect x="88" y="593" width="160" height="34" rx="17" fill="#ca5010"/><text x="168" y="616" class="pill" text-anchor="middle">400 / 413 / 415</text>
+  <text x="268" y="616" class="body">Invalid envelope, over 192 KiB, or non-JSON content type: fix the payload</text>
+  <rect x="88" y="641" width="160" height="34" rx="17" fill="#c19c00"/><text x="168" y="664" class="pill" text-anchor="middle">401</text>
+  <text x="268" y="664" class="body">Missing or invalid Function key, rejected by the Functions host: rotate keys</text>
+  <rect x="88" y="689" width="160" height="34" rx="17" fill="#c50f1f"/><text x="168" y="712" class="pill" text-anchor="middle">503</text>
+  <text x="268" y="712" class="body">Transient Service Bus send failure: check Data Sender RBAC and connectivity</text>
+
+  <line x1="88" y1="742" x2="1012" y2="742" stroke="#e7e3f6" stroke-width="1.5"/>
+  <rect x="88" y="756" width="160" height="34" rx="17" fill="#038387"/><text x="168" y="779" class="pill" text-anchor="middle">After 202</text>
+  <text x="268" y="779" class="body">ProcessGhasAlert failures are retried, then dead-lettered after 10 deliveries</text>
+
+  <!-- Governance -->
+  <rect class="card" x="1066" y="447" width="470" height="366" rx="16" filter="url(#shadow)"/>
+  <rect x="1066" y="447" width="6" height="366" rx="3" fill="#0f6cbd"/>
+  <rect x="1090" y="467" width="56" height="56" rx="14" fill="#e8f1fb"/>
+  <g transform="translate(1118,495)" stroke="#0f6cbd" class="ic"><rect x="-11" y="-14" width="22" height="28" rx="3"/><path d="M-5,-5 H5 M-5,1 H5 M-5,7 H1"/></g>
+  <text x="1166" y="502" class="card-title">Routine governance</text>
+
+  <circle cx="1098" cy="567" r="5" fill="#0f6cbd"/>
+  <text class="body"><tspan x="1114" y="573">Schedule audit-ghas-sentinel.yml to detect</tspan><tspan x="1114" y="599">missing or disabled service hooks</tspan></text>
+  <circle cx="1098" cy="643" r="5" fill="#0f6cbd"/>
+  <text class="body"><tspan x="1114" y="649">New GHAS project: rerun</tspan><tspan x="1114" y="675">create-ghas-service-hooks.yml (adds only</tspan><tspan x="1114" y="701">missing hooks, never overwrites)</tspan></text>
+  <circle cx="1098" cy="745" r="5" fill="#c19c00"/>
+  <text class="body"><tspan x="1114" y="751">Rotate keys: create a second key, update all</tspan><tspan x="1114" y="777">three hooks, verify delivery, revoke the old</tspan></text>
+
+  <text x="64" y="862" class="small">Deduplicate with arg_max(TimeGenerated, *) by EventId: Azure DevOps retries and backfill reruns can repeat events.</text>
+</svg>

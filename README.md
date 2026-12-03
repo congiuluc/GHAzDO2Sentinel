@@ -21,7 +21,7 @@ Ghas.Sentinel.Backfill -> ReceiveGhasAlert (HTTP; default)
 
 ![Webhook-first architecture](docs/assets/webhook-architecture.svg)
 
-More infographics are in [`docs/assets`](docs/assets): [solution at a glance](docs/assets/solution-at-a-glance.svg), [delivery modes](docs/assets/delivery-modes.svg), [organization-wide hook automation](docs/assets/hook-automation.svg) and [backfill flow](docs/assets/backfill-flow.svg).
+More infographics are in [`docs/assets`](docs/assets): [solution at a glance](docs/assets/solution-at-a-glance.svg), [infrastructure architecture](docs/assets/infrastructure-architecture.svg), [queue processing](docs/assets/processing-flow.svg), [delivery modes](docs/assets/delivery-modes.svg), [organization-wide hook automation](docs/assets/hook-automation.svg) and [backfill flow](docs/assets/backfill-flow.svg).
 
 1. Three Advanced Security service-hook events POST JSON to `/api/ghas/events`, protected by a function-scoped key. `ReceiveGhasAlert` validates the event, sends its original envelope to `ghas` using managed identity, and returns `202 Accepted` only after Service Bus accepts it.
 2. `ProcessGhasAlert` consumes the queue with the same user-assigned managed identity and uploads normalized records to `GHASAlerts_CL`.

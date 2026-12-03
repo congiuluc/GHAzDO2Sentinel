@@ -43,7 +43,7 @@
             <h2>Configure Azure DevOps service hooks</h2>
             <p class="lead">By default, use Web Hooks to POST created, state-changed, and updated Advanced Security events to the HTTP Function. The Function validates and enqueues the original event; the existing queue consumer ingests it into Sentinel. Alternatively, Azure Service Bus service hooks can send directly to the queue when infrastructure is provisioned with <code>SERVICE_HOOK_DELIVERY_MODE=ServiceBus</code>.</p>
             <figure class="infographic">
-              <a href="assets/delivery-modes.svg"><img src="assets/delivery-modes.svg" alt="Webhook mode (default): Azure DevOps posts over HTTPS with a Function key to ReceiveGhasAlert, which validates and enqueues with managed identity; Service Bus SAS stays disabled. Service Bus mode (optional): Azure DevOps sends directly to the ghas queue with a queue-scoped SAS rule or a service connection. Both end in ProcessGhasAlert and Sentinel." width="1440" height="620" loading="lazy" decoding="async"></a>
+              <a href="assets/delivery-modes.svg"><img src="assets/delivery-modes.svg" alt="Webhook mode (default): Azure DevOps posts over HTTPS with a Function key to ReceiveGhasAlert, which validates and enqueues with managed identity; Service Bus SAS stays disabled. Service Bus mode (optional): Azure DevOps sends directly to the ghas queue with a queue-scoped SAS rule or a service connection. Both end in ProcessGhasAlert and Microsoft Sentinel (GHASAlerts_CL, deduplicated by EventId)." width="1600" height="900" loading="lazy" decoding="async"></a>
               <figcaption>Pick one route per project; the scripts refuse to mix them.</figcaption>
             </figure>
             <details open>
@@ -96,7 +96,7 @@ Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_WEBHOOK_FUNCTION_KEY</code></pre>
             <h2>Create hooks for every GHAS-enabled project</h2>
             <p class="lead"><code>pipelines/create-ghas-service-hooks.yml</code> runs <code>scripts/Sync-GhasServiceHooks.ps1</code>, which finds every project with at least one repository that has Code Security or Secret Protection enabled and runs <code>New-GhasServiceHooks.ps1</code> where any of the three subscriptions is missing.</p>
             <figure class="infographic">
-              <a href="assets/hook-automation.svg"><img src="assets/hook-automation.svg" alt="Flow: list projects, check Advanced Security enablement (GhasDisabled if off), check the three hooks (AlreadyConfigured if present), then dry run reports WouldCreate or a real run calls New-GhasServiceHooks.ps1 resulting in Created or Failed for conflicts. A JSON report is published and the audit pipeline verifies coverage." width="1440" height="600" loading="lazy" decoding="async"></a>
+              <a href="assets/hook-automation.svg"><img src="assets/hook-automation.svg" alt="Flow: list projects, check Advanced Security enablement (GhasDisabled if off), check the three hooks (AlreadyConfigured if present), then dry run reports WouldCreate or a real run calls New-GhasServiceHooks.ps1 resulting in Created or Failed for conflicts. A credential-free JSON report is published as the ghas-hook-sync artifact and the read-only audit pipeline verifies coverage." width="1600" height="900" loading="lazy" decoding="async"></a>
               <figcaption>Each project ends in exactly one status, recorded in the <code>ghas-hook-sync</code> report.</figcaption>
             </figure>
             <ol class="steps">

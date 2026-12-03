@@ -1,53 +1,198 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="570" viewBox="0 0 1440 570" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
   <title id="title">Azure DevOps webhook to Microsoft Sentinel</title>
-  <desc id="description">Azure DevOps and the backfill tool send key-authenticated HTTPS requests to ReceiveGhasAlert. The Function validates and enqueues live or initial-load events, then returns 202. ProcessGhasAlert reads the queue, normalizes and ingests through the DCR into Sentinel. Backfill uses deterministic event IDs and bounded retries. Managed identity authorizes queue send, receive and ingestion. Public Function ingress can connect to private backends.</desc>
+  <desc id="description">Azure DevOps service hooks (three alert event types) and the active-alert backfill tool send HTTPS requests authenticated with a function key to ReceiveGhasAlert. The Function validates each event, enqueues it to the Service Bus queue ghas with managed identity, and returns 202 only after enqueue; the event ID becomes the Service Bus MessageId. Optionally, with SERVICE_HOOK_DELIVERY_MODE set to ServiceBus, Azure Service Bus service hooks send directly to the ghas queue. ProcessGhasAlert consumes the queue, normalizes events and ingests them into Microsoft Sentinel through the Logs Ingestion API and the DCR into GHASAlerts_CL. Both Functions run in the same Function App. Managed identity authorizes queue send, receive and DCR publishing. Failed messages are retried and dead-lettered after 10 deliveries; processing is at least once, so deduplicate by EventId. Backfill sends deterministic InitialLoad events over HTTP by default with bounded retries; direct Service Bus mode remains available for compatibility. Hybrid networking: public key-authenticated Function HTTPS ingress with optional private Service Bus, storage and Monitor backends.</desc>
   <defs>
-    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
-      <path d="M0,0 L0,6 L9,3 z" fill="#0078d4"/>
-    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#3b2f86" flood-opacity="0.10"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8a86a8"/></marker>
+    <marker id="arrow-alt" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#ca5010"/></marker>
     <style>
-      text { font-family: Segoe UI, Arial, sans-serif; fill: #172b4d; }
-      .heading { font-size: 28px; font-weight: 700; }
-      .label { font-size: 19px; font-weight: 600; }
-      .detail { font-size: 16px; }
-      .node { fill: #cfe4fa; stroke: #0078d4; stroke-width: 2; }
-      .flow { fill: none; stroke: #0078d4; stroke-width: 2; marker-end: url(#arrow); }
+      text { font-family: 'Segoe UI', 'Segoe UI Variable', 'Helvetica Neue', Arial, sans-serif; fill: #1b1a3a; }
+      .title { font-size: 42px; font-weight: 700; fill: #1b1a3a; }
+      .subtitle { font-size: 20px; font-weight: 400; fill: #5c5a7a; }
+      .card-title { font-size: 22px; font-weight: 600; }
+      .body { font-size: 17px; font-weight: 400; fill: #44425e; }
+      .small { font-size: 15px; fill: #5c5a7a; }
+      .chip { font-size: 15px; font-weight: 600; fill: #1b1a3a; }
+      .alt { font-size: 15px; font-weight: 600; fill: #ca5010; }
+      .num { font-size: 17px; font-weight: 700; fill: #ffffff; }
+      .card { fill: #ffffff; stroke: #e7e3f6; stroke-width: 1; }
+      .flow { fill: none; stroke: #8a86a8; stroke-width: 2.5; marker-end: url(#arrow); }
+      .flow-alt { fill: none; stroke: #ca5010; stroke-width: 2.5; stroke-dasharray: 7 6; marker-end: url(#arrow-alt); }
     </style>
+    <g id="ic-devops">
+      <rect width="56" height="56" rx="14" fill="#e8f1fb"/>
+      <path d="M17 38 H39 A7 7 0 0 0 39 24 A10 10 0 0 0 20 22 A8 8 0 0 0 17 38 Z" fill="none" stroke="#0f6cbd" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+    <g id="ic-term">
+      <rect width="56" height="56" rx="14" fill="#e8f1fb"/>
+      <rect x="12" y="15" width="32" height="26" rx="4" fill="none" stroke="#0f6cbd" stroke-width="3"/>
+      <path d="M18 24 L23 28 L18 32 M26 33 H33" fill="none" stroke="#0f6cbd" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="ic-func">
+      <rect width="56" height="56" rx="14" fill="#f1ecf8"/>
+      <path d="M32 11 L18 31 H27 L24 45 L39 24 H30 Z" fill="#8764b8"/>
+    </g>
+    <g id="ic-gear">
+      <rect width="56" height="56" rx="14" fill="#f1ecf8"/>
+      <circle cx="28" cy="28" r="10" fill="none" stroke="#8764b8" stroke-width="3"/>
+      <circle cx="28" cy="28" r="3.5" fill="#8764b8"/>
+      <path d="M28 12 V16 M28 40 V44 M12 28 H16 M40 28 H44 M16.7 16.7 L19.5 19.5 M36.5 36.5 L39.3 39.3 M16.7 39.3 L19.5 36.5 M36.5 19.5 L39.3 16.7" stroke="#8764b8" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="ic-queue">
+      <rect width="56" height="56" rx="14" fill="#e3f4f4"/>
+      <rect x="14" y="14" width="28" height="7" rx="3.5" fill="#038387" opacity="0.45"/>
+      <rect x="14" y="24.5" width="28" height="7" rx="3.5" fill="#038387" opacity="0.7"/>
+      <rect x="14" y="35" width="28" height="7" rx="3.5" fill="#038387"/>
+    </g>
+    <g id="ic-shield">
+      <rect width="56" height="56" rx="14" fill="#e7f3e7"/>
+      <path d="M28 12 L41 17 V28 C41 36 35 41 28 44 C21 41 15 36 15 28 V17 Z" fill="#ffffff" stroke="#107c10" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M22 28 L27 33 L35 24" fill="none" stroke="#107c10" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="ic-globe">
+      <rect width="56" height="56" rx="14" fill="#fbf6dd"/>
+      <circle cx="28" cy="28" r="14" fill="none" stroke="#c19c00" stroke-width="3"/>
+      <ellipse cx="28" cy="28" rx="6" ry="14" fill="none" stroke="#c19c00" stroke-width="2.5"/>
+      <path d="M14 28 H42" stroke="#c19c00" stroke-width="2.5"/>
+    </g>
+    <g id="ic-swap">
+      <rect width="56" height="56" rx="14" fill="#fcefe7"/>
+      <path d="M15 22 H39 M33 16 L39 22 L33 28 M41 34 H17 M23 28 L17 34 L23 40" fill="none" stroke="#ca5010" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="ic-check">
+      <circle cx="10" cy="10" r="10" fill="#107c10"/>
+      <path d="M5.5 10 L8.8 13.3 L14.5 7" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g id="ic-id">
+      <circle cx="10" cy="10" r="10" fill="#8764b8"/>
+      <circle cx="10" cy="7.5" r="3" fill="#ffffff"/>
+      <path d="M4.8 15.5 C5.8 12 14.2 12 15.2 15.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+    </g>
+    <g id="ic-fail">
+      <circle cx="10" cy="10" r="10" fill="#c50f1f"/>
+      <path d="M6.5 6.5 L13.5 13.5 M13.5 6.5 L6.5 13.5" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <g id="ic-dup">
+      <circle cx="10" cy="10" r="10" fill="#038387"/>
+      <rect x="5" y="5" width="7" height="7" rx="1.5" fill="none" stroke="#ffffff" stroke-width="2"/>
+      <rect x="8.5" y="8.5" width="7" height="7" rx="1.5" fill="#038387" stroke="#ffffff" stroke-width="2"/>
+    </g>
   </defs>
-  <rect width="1440" height="570" rx="16" fill="#ffffff"/>
-  <text x="35" y="50" class="heading">Azure DevOps Advanced Security to Microsoft Sentinel</text>
-  <rect x="290" y="85" width="820" height="280" rx="12" fill="none" stroke="#0078d4" stroke-dasharray="6 5"/>
-  <text x="310" y="115" class="detail">Application resources: two Functions in the same Function App</text>
-  <rect class="node" x="30" y="160" width="200" height="100" rx="10"/>
-  <text x="50" y="195" class="label">Azure DevOps</text>
-  <text x="50" y="225" class="detail">3 alert event types</text>
-  <path class="flow" d="M230 210 H320"/>
-  <text x="235" y="155" class="detail">HTTPS</text>
-  <text x="235" y="177" class="detail">+ key</text>
-  <rect class="node" x="320" y="160" width="225" height="100" rx="10"/>
-  <text x="338" y="195" class="label">ReceiveGhasAlert</text>
-  <text x="338" y="225" class="detail">Validate + enqueue</text>
-  <path class="flow" d="M545 210 H600"/>
-  <rect class="node" x="600" y="160" width="170" height="100" rx="10"/>
-  <text x="617" y="195" class="label">Service Bus</text>
-  <text x="617" y="225" class="detail">ghas queue</text>
-  <path class="flow" d="M770 210 H825"/>
-  <rect class="node" x="825" y="160" width="255" height="100" rx="10"/>
-  <text x="843" y="195" class="label">ProcessGhasAlert</text>
-  <text x="843" y="225" class="detail">Normalize + ingest</text>
-  <path class="flow" d="M1080 210 H1150"/>
-  <rect class="node" x="1150" y="160" width="260" height="100" rx="10"/>
-  <text x="1168" y="195" class="label">Microsoft Sentinel</text>
-  <text x="1168" y="225" class="detail">DCR / GHASAlerts_CL</text>
-  <text x="320" y="300" class="detail">202 only after enqueue; event ID becomes MessageId</text>
-  <text x="320" y="330" class="detail">Managed identity: queue Data Sender + Data Receiver, DCR publishing</text>
-  <rect class="node" x="30" y="390" width="200" height="80" rx="10"/>
-  <text x="50" y="425" class="label">Active-alert backfill</text>
-  <text x="50" y="450" class="detail">HTTP + Function key</text>
-  <path class="flow" d="M230 430 H270 V280 H430 V260"/>
-  <text x="275" y="370" class="detail">InitialLoad</text>
-  <text x="750" y="415" class="detail">Queue failures: retry / dead-letter</text>
-  <text x="750" y="445" class="detail">At least once: deduplicate by EventId</text>
-  <text x="35" y="515" class="detail">Hybrid networking: public key-authenticated Function HTTPS ingress; optional private Service Bus, storage and Monitor.</text>
-  <text x="35" y="545" class="detail">Backfill defaults to HTTP; direct Service Bus mode remains available for compatibility.</text>
+
+  <rect width="1600" height="900" rx="24" fill="#f8f7fd"/>
+  <circle cx="1560" cy="40" r="180" fill="#efeafb" opacity="0.6"/>
+  <circle cx="30" cy="880" r="140" fill="#efeafb" opacity="0.6"/>
+
+  <text x="64" y="100" class="title">Azure DevOps Advanced Security to Microsoft Sentinel</text>
+  <text x="64" y="140" class="subtitle">Validate and enqueue first, then normalize and ingest: two Functions in the same Function App.</text>
+
+  <!-- Application resources group -->
+  <rect x="368" y="170" width="838" height="470" rx="20" fill="#ffffff" fill-opacity="0.55" stroke="#c9bfe8" stroke-width="1.5" stroke-dasharray="8 6"/>
+  <text x="392" y="624" class="small">Application resources: two Functions in the same Function App, plus the ghas queue</text>
+
+  <!-- Optional Service Bus service-hook route -->
+  <path class="flow-alt" d="M204 224 V202 H788 V222"/>
+  <text x="404" y="193" class="alt">Optional: Azure Service Bus service hook (SERVICE_HOOK_DELIVERY_MODE=ServiceBus)</text>
+
+  <!-- Sources -->
+  <rect x="64" y="224" width="280" height="116" rx="16" class="card" filter="url(#shadow)"/>
+  <use href="#ic-devops" x="84" y="254"/>
+  <text x="156" y="270" class="card-title">Azure DevOps</text>
+  <text x="156" y="296" class="body">Service hooks</text>
+  <text x="156" y="318" class="body">3 alert event types</text>
+
+  <rect x="64" y="358" width="280" height="116" rx="16" class="card" filter="url(#shadow)"/>
+  <use href="#ic-term" x="84" y="388"/>
+  <text x="156" y="404" class="card-title">Backfill tool</text>
+  <text x="156" y="430" class="body">Active alerts</text>
+  <text x="156" y="452" class="body">HTTP by default</text>
+
+  <path class="flow" d="M344 282 H390"/>
+  <path class="flow" d="M344 416 H390"/>
+
+  <!-- 1 ReceiveGhasAlert -->
+  <rect x="392" y="224" width="250" height="250" rx="16" class="card" filter="url(#shadow)"/>
+  <use href="#ic-func" x="416" y="248"/>
+  <circle cx="601" cy="276" r="17" fill="#8764b8"/>
+  <text x="601" y="282" class="num" text-anchor="middle">1</text>
+  <text x="416" y="340" class="card-title">ReceiveGhasAlert</text>
+  <text x="416" y="372" class="body">HTTPS + function key</text>
+  <text x="416" y="396" class="body">Validates, enqueues</text>
+  <text x="416" y="420" class="body">with managed identity</text>
+  <text x="416" y="444" class="body">202 only after enqueue</text>
+
+  <path class="flow" d="M642 349 H686"/>
+
+  <!-- 2 Service Bus -->
+  <rect x="688" y="224" width="200" height="250" rx="16" class="card" filter="url(#shadow)"/>
+  <use href="#ic-queue" x="712" y="248"/>
+  <circle cx="847" cy="276" r="17" fill="#038387"/>
+  <text x="847" y="282" class="num" text-anchor="middle">2</text>
+  <text x="712" y="340" class="card-title">Service Bus</text>
+  <text x="712" y="372" class="body">ghas queue</text>
+  <text x="712" y="396" class="body">Event ID becomes</text>
+  <text x="712" y="420" class="body">the MessageId</text>
+
+  <path class="flow" d="M888 349 H932"/>
+
+  <!-- 3 ProcessGhasAlert -->
+  <rect x="934" y="224" width="250" height="250" rx="16" class="card" filter="url(#shadow)"/>
+  <use href="#ic-gear" x="958" y="248"/>
+  <circle cx="1143" cy="276" r="17" fill="#8764b8"/>
+  <text x="1143" y="282" class="num" text-anchor="middle">3</text>
+  <text x="958" y="340" class="card-title">ProcessGhasAlert</text>
+  <text x="958" y="372" class="body">Consumes the queue</text>
+  <text x="958" y="396" class="body">Normalizes events</text>
+  <text x="958" y="420" class="body">Ingests via the Logs</text>
+  <text x="958" y="444" class="body">Ingestion API</text>
+
+  <path class="flow" d="M1184 349 H1242"/>
+
+  <!-- 4 Sentinel -->
+  <rect x="1244" y="224" width="292" height="250" rx="16" fill="#f3f9f3" stroke="#d3e8d3" stroke-width="1" filter="url(#shadow)"/>
+  <use href="#ic-shield" x="1268" y="248"/>
+  <circle cx="1495" cy="276" r="17" fill="#107c10"/>
+  <text x="1495" y="282" class="num" text-anchor="middle">4</text>
+  <text x="1268" y="340" class="card-title">Microsoft Sentinel</text>
+  <text x="1268" y="372" class="body">DCR into GHASAlerts_CL</text>
+  <text x="1268" y="396" class="body">Deduplicate by EventId</text>
+
+  <!-- Guarantees chips -->
+  <rect x="392" y="500" width="395" height="40" rx="20" class="card"/>
+  <use href="#ic-check" x="404" y="510"/>
+  <text x="434" y="525" class="chip">202 returned only after the enqueue succeeds</text>
+  <rect x="789" y="500" width="395" height="40" rx="20" class="card"/>
+  <use href="#ic-id" x="801" y="510"/>
+  <text x="831" y="525" class="chip">Managed identity: queue send, receive, DCR</text>
+  <rect x="392" y="554" width="395" height="40" rx="20" class="card"/>
+  <use href="#ic-fail" x="404" y="564"/>
+  <text x="434" y="579" class="chip">Retried, dead-lettered after 10 deliveries</text>
+  <rect x="789" y="554" width="395" height="40" rx="20" class="card"/>
+  <use href="#ic-dup" x="801" y="564"/>
+  <text x="831" y="579" class="chip">At least once: deduplicate by EventId</text>
+
+  <!-- Hybrid networking -->
+  <rect x="1244" y="500" width="292" height="140" rx="16" class="card" filter="url(#shadow)"/>
+  <rect x="1244" y="516" width="5" height="108" rx="2.5" fill="#c19c00"/>
+  <text x="1268" y="536" class="card-title">Hybrid networking</text>
+  <text x="1268" y="566" class="body">Public, key-authenticated</text>
+  <text x="1268" y="590" class="body">Function HTTPS ingress</text>
+  <text x="1268" y="614" class="body">Private backends optional</text>
+
+  <!-- Backfill modes -->
+  <rect x="64" y="672" width="726" height="140" rx="16" class="card" filter="url(#shadow)"/>
+  <use href="#ic-term" x="88" y="696"/>
+  <text x="164" y="716" class="card-title">Backfill: HTTP by default</text>
+  <text x="164" y="746" class="body">Sends deterministic InitialLoad events for active alerts</text>
+  <text x="164" y="770" class="body">to ReceiveGhasAlert with the function key, retrying</text>
+  <text x="164" y="794" class="body">transient failures up to three times.</text>
+
+  <rect x="810" y="672" width="726" height="140" rx="16" fill="#fdf5ef" stroke="#f3dccb" stroke-width="1" filter="url(#shadow)"/>
+  <use href="#ic-swap" x="834" y="696"/>
+  <text x="910" y="716" class="card-title">Direct Service Bus mode remains available</text>
+  <text x="910" y="746" class="body">For compatibility, GHAS_INGESTION_MODE=ServiceBus publishes</text>
+  <text x="910" y="770" class="body">straight to the ghas queue; only this mode needs an Azure</text>
+  <text x="910" y="794" class="body">identity with Service Bus Data Sender.</text>
+
+  <text x="64" y="860" class="small">Public authenticated ingress, optional private backends. Never keep webhook and Service Bus hook routes active for the same project.</text>
 </svg>

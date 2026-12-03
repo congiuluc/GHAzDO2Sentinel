@@ -53,6 +53,10 @@
           <section class="content-section" id="deploy">
             <h2>Provision the integration</h2>
             <p class="lead">Create an azd environment and provide both the application target and the existing workspace coordinates. The DCR is deployed in the workspace region.</p>
+            <figure class="infographic">
+              <a href="assets/deployment-steps.svg"><img src="assets/deployment-steps.svg" alt="Eight deployment steps: prerequisites, set azd environment values, choose options such as SERVICE_HOOK_DELIVERY_MODE, run azd up, create the azure-devops Function key, add service hooks per project or by pipeline, optionally backfill active alerts, and verify GHASAlerts_CL in Sentinel." width="1600" height="900" loading="lazy" decoding="async"></a>
+              <figcaption>The deployment journey, from an existing Sentinel workspace to alerts you can query.</figcaption>
+            </figure>
             <pre tabindex="0" role="region" aria-label="Azure Developer CLI environment configuration"><code>azd env new dev
 azd env set AZURE_SUBSCRIPTION_ID &lt;application-subscription-id&gt;
 azd env set AZURE_LOCATION &lt;application-region&gt;

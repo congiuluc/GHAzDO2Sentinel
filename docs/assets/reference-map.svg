@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
+  <title id="title">Repository map</title>
+  <desc id="description">Where key parts of the GHAS to Sentinel repository live. src contains the .NET projects of GhasSentinel.sln: Ghas.Sentinel.Function (HTTP webhook, queue processor and Logs Ingestion client), Ghas.Sentinel.Core (normalization, record schema and initial-load envelope) and Ghas.Sentinel.Backfill (active-alert backfill command-line tool). infra contains Bicep: main.bicep orchestrates single-component modules, workspace.bicep deploys the Sentinel components into the existing workspace, private-network.example.bicepparam is an example for private networking, and modules is split into compute, identity, messaging, monitoring, networking, security, sentinel and storage folders. docs is the GitHub Pages site published by pages.yml: index.html with six guide pages, presentation.html and assets. scripts contains New-GhasServiceHooks.ps1 for per-project hook setup, Sync-GhasServiceHooks.ps1 for organization-wide hook creation and Test-GhasServiceHooks.ps1 for the read-only audit. pipelines contains create-ghas-service-hooks.yml, which creates missing hooks with a dry run by default, and audit-ghas-sentinel.yml, the read-only hook coverage audit. sentinel contains ghas-workbook.json, analytics-rule.kql and ghas-table-sample.json. tests contains Ghas.Sentinel.Tests for .NET, offline PowerShell tests for the hook scripts, offline Python checks for the Bicep networking wiring, and send-test-alert.http request samples. The repository root holds GhasSentinel.sln, azure.yaml, host.json, README.md and MANUAL_SETUP.md.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#3b2f86" flood-opacity="0.10"/></filter>
+    <style>
+      text { font-family: 'Segoe UI', 'Segoe UI Variable', 'Helvetica Neue', Arial, sans-serif; fill: #1b1a3a; }
+      .title { font-size: 42px; font-weight: 700; fill: #1b1a3a; }
+      .subtitle { font-size: 20px; fill: #5c5a7a; }
+      .card-title { font-size: 24px; font-weight: 700; }
+      .name { font-size: 16px; font-weight: 600; fill: #1b1a3a; }
+      .small { font-size: 15px; fill: #5c5a7a; }
+      .pill { font-size: 14px; font-weight: 700; fill: #ffffff; }
+      .card { fill: #ffffff; stroke: #e7e3f6; stroke-width: 1; }
+      .ic { fill: none; stroke-width: 2.75; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" rx="24" fill="#f8f7fd"/>
+  <circle cx="1560" cy="40" r="220" fill="#efeafb" opacity="0.6"/>
+  <circle cx="30" cy="890" r="170" fill="#efeafb" opacity="0.6"/>
+
+  <text x="64" y="100" class="title">Repository map</text>
+  <text x="64" y="140" class="subtitle">Where the key parts of the solution live.</text>
+
+  <!-- src/ -->
+  <g>
+    <rect class="card" x="64" y="176" width="470" height="300" rx="16" filter="url(#shadow)"/>
+    <rect x="64" y="176" width="470" height="6" rx="3" fill="#8764b8"/>
+    <rect x="84" y="200" width="56" height="56" rx="14" fill="#f1ecf8"/>
+    <g transform="translate(84 200)" stroke="#8764b8">
+      <path class="ic" d="M21 19 L12 28 L21 37"/>
+      <path class="ic" d="M35 19 L44 28 L35 37"/>
+      <path class="ic" d="M31 16 L25 40"/>
+    </g>
+    <text x="156" y="226" class="card-title">src/</text>
+    <text x="156" y="250" class="small">.NET projects in GhasSentinel.sln</text>
+    <text x="84" y="300" class="name">Ghas.Sentinel.Function</text>
+    <text x="84" y="322" class="small">HTTP webhook, queue processor, Logs Ingestion client</text>
+    <text x="84" y="356" class="name">Ghas.Sentinel.Core</text>
+    <text x="84" y="378" class="small">Normalization, record schema, initial-load envelope</text>
+    <text x="84" y="412" class="name">Ghas.Sentinel.Backfill</text>
+    <text x="84" y="434" class="small">Active-alert backfill command-line tool</text>
+  </g>
+
+  <!-- infra/ -->
+  <g>
+    <rect class="card" x="554" y="176" width="650" height="300" rx="16" filter="url(#shadow)"/>
+    <rect x="554" y="176" width="650" height="6" rx="3" fill="#038387"/>
+    <rect x="574" y="200" width="56" height="56" rx="14" fill="#e3f4f4"/>
+    <g transform="translate(574 200)" stroke="#038387">
+      <path class="ic" d="M18 38 H38 A8 8 0 0 0 37 22 A11 11 0 0 0 16 25 A7 7 0 0 0 18 38 Z"/>
+    </g>
+    <text x="646" y="226" class="card-title">infra/</text>
+    <text x="646" y="250" class="small">Bicep, deployed with azd (azure.yaml)</text>
+    <text x="574" y="300" class="name">main.bicep</text>
+    <text x="574" y="322" class="small">Orchestrates single-component modules</text>
+    <text x="574" y="356" class="name">workspace.bicep</text>
+    <text x="574" y="378" class="small">Sentinel components in the existing workspace</text>
+    <text x="574" y="412" class="name">private-network.example.bicepparam</text>
+    <text x="574" y="434" class="small">Example parameters for private networking</text>
+
+    <line x1="944" y1="282" x2="944" y2="452" stroke="#e7e3f6" stroke-width="2"/>
+    <text x="966" y="300" class="name">modules/</text>
+    <g>
+      <rect x="966" y="314" width="104" height="30" rx="15" fill="#038387"/><text x="1018" y="334" class="pill" text-anchor="middle">compute</text>
+      <rect x="1080" y="314" width="104" height="30" rx="15" fill="#038387"/><text x="1132" y="334" class="pill" text-anchor="middle">identity</text>
+      <rect x="966" y="352" width="104" height="30" rx="15" fill="#038387"/><text x="1018" y="372" class="pill" text-anchor="middle">messaging</text>
+      <rect x="1080" y="352" width="104" height="30" rx="15" fill="#038387"/><text x="1132" y="372" class="pill" text-anchor="middle">monitoring</text>
+      <rect x="966" y="390" width="104" height="30" rx="15" fill="#038387"/><text x="1018" y="410" class="pill" text-anchor="middle">networking</text>
+      <rect x="1080" y="390" width="104" height="30" rx="15" fill="#038387"/><text x="1132" y="410" class="pill" text-anchor="middle">security</text>
+      <rect x="966" y="428" width="104" height="30" rx="15" fill="#038387"/><text x="1018" y="448" class="pill" text-anchor="middle">sentinel</text>
+      <rect x="1080" y="428" width="104" height="30" rx="15" fill="#038387"/><text x="1132" y="448" class="pill" text-anchor="middle">storage</text>
+    </g>
+  </g>
+
+  <!-- docs/ -->
+  <g>
+    <rect class="card" x="1224" y="176" width="312" height="300" rx="16" filter="url(#shadow)"/>
+    <rect x="1224" y="176" width="312" height="6" rx="3" fill="#5b5fc7"/>
+    <rect x="1244" y="200" width="56" height="56" rx="14" fill="#ecedfa"/>
+    <g transform="translate(1244 200)" stroke="#5b5fc7">
+      <circle class="ic" cx="28" cy="28" r="14"/>
+      <ellipse class="ic" cx="28" cy="28" rx="6" ry="14"/>
+      <path class="ic" d="M14 28 H42"/>
+    </g>
+    <text x="1316" y="226" class="card-title">docs/</text>
+    <text x="1316" y="250" class="small">GitHub Pages site</text>
+    <text x="1244" y="300" class="name">index.html + 6 guide pages</text>
+    <text x="1244" y="322" class="small">Architecture to project map</text>
+    <text x="1244" y="356" class="name">presentation.html</text>
+    <text x="1244" y="378" class="small">Presentation view</text>
+    <text x="1244" y="412" class="name">assets/</text>
+    <text x="1244" y="434" class="small">Styles, scripts, infographics</text>
+  </g>
+
+  <!-- scripts/ -->
+  <g>
+    <rect class="card" x="64" y="500" width="353" height="310" rx="16" filter="url(#shadow)"/>
+    <rect x="64" y="500" width="353" height="6" rx="3" fill="#0f6cbd"/>
+    <rect x="84" y="524" width="56" height="56" rx="14" fill="#e8f1fb"/>
+    <g transform="translate(84 524)" stroke="#0f6cbd">
+      <rect class="ic" x="11" y="14" width="34" height="28" rx="4"/>
+      <path class="ic" d="M18 23 L23 28 L18 33"/>
+      <path class="ic" d="M27 34 H36"/>
+    </g>
+    <text x="156" y="550" class="card-title">scripts/</text>
+    <text x="156" y="574" class="small">PowerShell for service hooks</text>
+    <text x="84" y="624" class="name">New-GhasServiceHooks.ps1</text>
+    <text x="84" y="646" class="small">Per-project hook setup</text>
+    <text x="84" y="680" class="name">Sync-GhasServiceHooks.ps1</text>
+    <text x="84" y="702" class="small">Organization-wide hook creation</text>
+    <text x="84" y="736" class="name">Test-GhasServiceHooks.ps1</text>
+    <text x="84" y="758" class="small">Read-only organization audit</text>
+  </g>
+
+  <!-- pipelines/ -->
+  <g>
+    <rect class="card" x="437" y="500" width="353" height="310" rx="16" filter="url(#shadow)"/>
+    <rect x="437" y="500" width="353" height="6" rx="3" fill="#ca5010"/>
+    <rect x="457" y="524" width="56" height="56" rx="14" fill="#fcefe7"/>
+    <g transform="translate(457 524)" stroke="#ca5010">
+      <circle class="ic" cx="15" cy="28" r="5"/>
+      <circle class="ic" cx="41" cy="28" r="5"/>
+      <path class="ic" d="M20 28 H36"/>
+      <path class="ic" d="M15 23 V15 H41 V23"/>
+    </g>
+    <text x="529" y="550" class="card-title">pipelines/</text>
+    <text x="529" y="574" class="small">Manual Azure Pipelines</text>
+    <text x="457" y="624" class="name">create-ghas-service-hooks.yml</text>
+    <text x="457" y="646" class="small">Creates missing hooks; dry run by default</text>
+    <text x="457" y="680" class="name">audit-ghas-sentinel.yml</text>
+    <text x="457" y="702" class="small">Read-only hook coverage audit</text>
+  </g>
+
+  <!-- sentinel/ -->
+  <g>
+    <rect class="card" x="810" y="500" width="353" height="310" rx="16" filter="url(#shadow)"/>
+    <rect x="810" y="500" width="353" height="6" rx="3" fill="#107c10"/>
+    <rect x="830" y="524" width="56" height="56" rx="14" fill="#e7f3e7"/>
+    <g transform="translate(830 524)" stroke="#107c10">
+      <path class="ic" d="M28 11 L42 16 V27 C42 36 36 42 28 46 C20 42 14 36 14 27 V16 Z"/>
+      <path class="ic" d="M22 28 L26 32 L34 23"/>
+    </g>
+    <text x="902" y="550" class="card-title">sentinel/</text>
+    <text x="902" y="574" class="small">Content for the workspace</text>
+    <text x="830" y="624" class="name">ghas-workbook.json</text>
+    <text x="830" y="646" class="small">Investigation workbook definition</text>
+    <text x="830" y="680" class="name">analytics-rule.kql</text>
+    <text x="830" y="702" class="small">Analytics-rule query</text>
+    <text x="830" y="736" class="name">ghas-table-sample.json</text>
+    <text x="830" y="758" class="small">Sample GHASAlerts_CL records</text>
+  </g>
+
+  <!-- tests/ -->
+  <g>
+    <rect class="card" x="1183" y="500" width="353" height="310" rx="16" filter="url(#shadow)"/>
+    <rect x="1183" y="500" width="353" height="6" rx="3" fill="#c19c00"/>
+    <rect x="1203" y="524" width="56" height="56" rx="14" fill="#fbf6dd"/>
+    <g transform="translate(1203 524)" stroke="#c19c00">
+      <path class="ic" d="M23 12 H33 M24 12 V24 L14 42 A2 2 0 0 0 16 45 H40 A2 2 0 0 0 42 42 L32 24 V12"/>
+      <path class="ic" d="M18 35 H38"/>
+    </g>
+    <text x="1275" y="550" class="card-title">tests/</text>
+    <text x="1275" y="574" class="small">Offline automated checks</text>
+    <text x="1203" y="618" class="name">Ghas.Sentinel.Tests</text>
+    <text x="1203" y="639" class="small">.NET tests for Functions and backfill</text>
+    <text x="1203" y="668" class="name">scripts/</text>
+    <text x="1203" y="689" class="small">PowerShell tests for the hook scripts</text>
+    <text x="1203" y="718" class="name">infra/</text>
+    <text x="1203" y="739" class="small">Python checks for Bicep networking</text>
+    <text x="1203" y="768" class="name">http/send-test-alert.http</text>
+    <text x="1203" y="789" class="small">Sample test-alert requests</text>
+  </g>
+
+  <text x="64" y="856" class="small">Repository root: GhasSentinel.sln · azure.yaml · host.json · README.md · MANUAL_SETUP.md</text>
+</svg>

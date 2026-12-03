@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title description">
+  <title id="title">Deployment journey: from prerequisites to alerts in Sentinel</title>
+  <desc id="description">Step 1, Prerequisites: Existing Sentinel workspace Azure DevOps Advanced Security Service-hook admin rights .NET 10 SDK, Functions Core Tools v4, Azure CLI and Azure Developer CLI. Step 2, Set azd environment: azd env new dev App: AZURE_SUBSCRIPTION_ID, AZURE_LOCATION Workspace: SENTINEL_WORKSPACE_ SUBSCRIPTION_ID, RESOURCE_GROUP, NAME, REGION. Step 3, Choose options: ENABLE_ANALYTICS_RULE true or false, set explicitly SERVICE_HOOK_DELIVERY_MODE Webhook (default) or ServiceBus PRIVATE_DATA_NETWORK_ENABLED Optional private Storage + Key Vault. Step 4, Provision and deploy: azd provision --preview Review before deploying azd up App resources, then workspace table, DCR, workbook and optional rule. Step 5, Create a Function key: ReceiveGhasAlert &gt; Function keys azure-devops Function-scoped; not host or master webhookUrl output excludes the key. Step 6, Add service hooks: Created, state changed, updated Per project: New-GhasServiceHooks.ps1 Every GHAS project (dryRun first): create-ghas-service-hooks.yml. Step 7 (optional), Backfill alerts: Seeds alerts that are already active dotnet run --project .\src\Ghas.Sentinel.Backfill One project; active alerts only Function key via x-functions-key. Step 8, Verify in Sentinel: Check service-hook History Query the custom table GHASAlerts_CL Open the Sentinel workbook Deduplicate by EventId.</desc>
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#3b2f86" flood-opacity="0.10"/></filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8a86a8"/></marker>
+    <style>
+      text { font-family: 'Segoe UI', 'Segoe UI Variable', 'Helvetica Neue', Arial, sans-serif; fill: #1b1a3a; }
+      .title { font-size: 42px; font-weight: 700; }
+      .subtitle { font-size: 20px; fill: #5c5a7a; }
+      .card-title { font-size: 22px; font-weight: 600; }
+      .body { font-size: 17px; fill: #44425e; }
+      .small { font-size: 15px; fill: #5c5a7a; }
+      .mono { font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace; font-size: 15px; font-weight: 600; }
+      .num { font-size: 17px; font-weight: 700; fill: #ffffff; }
+      .pill { font-size: 14px; font-weight: 700; fill: #ffffff; }
+      .flow { fill: none; stroke: #8a86a8; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1600" height="900" rx="24" fill="#f8f7fd"/>
+  <circle cx="1540" cy="40" r="170" fill="#efeafb" opacity="0.6"/>
+  <circle cx="40" cy="880" r="140" fill="#efeafb" opacity="0.6"/>
+  <text x="64" y="92" class="title">Deployment journey</text>
+  <text x="64" y="132" class="subtitle">Eight steps from an existing Sentinel workspace to GHAS alerts you can query, using azd and Azure DevOps service hooks.</text>
+  <rect x="64" y="176" width="344" height="290" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="84" y="176" width="304" height="5" rx="2.5" fill="#0f6cbd"/>
+  <circle cx="105" cy="224" r="17" fill="#0f6cbd"/><text x="105" y="230" class="num" text-anchor="middle">1</text>
+  <g transform="translate(328,200)"><rect width="56" height="56" rx="14" fill="#e8f1fb"/><path fill="none" stroke="#0f6cbd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M18 12 H38 V44 H18 Z"/><path fill="none" stroke="#0f6cbd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M23 24 L26 27 L32 21 M23 35 H33"/></g>
+  <text x="88" y="294" class="card-title">Prerequisites</text>
+  <text x="88" y="326" class="body">Existing Sentinel workspace</text>
+  <text x="88" y="350" class="body">Azure DevOps Advanced Security</text>
+  <text x="88" y="374" class="body">Service-hook admin rights</text>
+  <text x="88" y="398" class="small">.NET 10 SDK, Functions Core Tools v4,</text>
+  <text x="88" y="422" class="small">Azure CLI and Azure Developer CLI</text>
+  <path class="flow" d="M410 224 H438"/>
+  <rect x="440" y="176" width="344" height="290" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="460" y="176" width="304" height="5" rx="2.5" fill="#8764b8"/>
+  <circle cx="481" cy="224" r="17" fill="#8764b8"/><text x="481" y="230" class="num" text-anchor="middle">2</text>
+  <g transform="translate(704,200)"><rect width="56" height="56" rx="14" fill="#f1ecf8"/><rect fill="none" stroke="#8764b8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" x="12" y="15" width="32" height="26" rx="4"/><path fill="none" stroke="#8764b8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M19 24 L24 28 L19 32 M27 33 H35"/></g>
+  <text x="464" y="294" class="card-title">Set azd environment</text>
+  <text x="464" y="326" class="mono" style="fill:#8764b8">azd env new dev</text>
+  <text x="464" y="350" class="small">App: AZURE_SUBSCRIPTION_ID,</text>
+  <text x="464" y="374" class="small">AZURE_LOCATION</text>
+  <text x="464" y="398" class="small">Workspace: SENTINEL_WORKSPACE_</text>
+  <text x="464" y="422" class="small">SUBSCRIPTION_ID, RESOURCE_GROUP,</text>
+  <text x="464" y="446" class="small">NAME, REGION</text>
+  <path class="flow" d="M786 224 H814"/>
+  <rect x="816" y="176" width="344" height="290" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="836" y="176" width="304" height="5" rx="2.5" fill="#ca5010"/>
+  <circle cx="857" cy="224" r="17" fill="#ca5010"/><text x="857" y="230" class="num" text-anchor="middle">3</text>
+  <g transform="translate(1080,200)"><rect width="56" height="56" rx="14" fill="#fcefe7"/><circle fill="none" stroke="#ca5010" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" cx="28" cy="28" r="6"/><path fill="none" stroke="#ca5010" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M28 13 V18 M28 38 V43 M13 28 H18 M38 28 H43 M17.4 17.4 L21 21 M35 35 L38.6 38.6 M38.6 17.4 L35 21 M21 35 L17.4 38.6"/></g>
+  <text x="840" y="294" class="card-title">Choose options</text>
+  <text x="840" y="326" class="mono" style="fill:#ca5010">ENABLE_ANALYTICS_RULE</text>
+  <text x="840" y="350" class="small">true or false, set explicitly</text>
+  <text x="840" y="374" class="mono" style="fill:#ca5010">SERVICE_HOOK_DELIVERY_MODE</text>
+  <text x="840" y="398" class="small">Webhook (default) or ServiceBus</text>
+  <text x="840" y="422" class="mono" style="fill:#ca5010">PRIVATE_DATA_NETWORK_ENABLED</text>
+  <text x="840" y="446" class="small">Optional private Storage + Key Vault</text>
+  <path class="flow" d="M1162 224 H1190"/>
+  <rect x="1192" y="176" width="344" height="290" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="1212" y="176" width="304" height="5" rx="2.5" fill="#8764b8"/>
+  <circle cx="1233" cy="224" r="17" fill="#8764b8"/><text x="1233" y="230" class="num" text-anchor="middle">4</text>
+  <g transform="translate(1456,200)"><rect width="56" height="56" rx="14" fill="#f1ecf8"/><path fill="#8764b8" d="M31 10 L17 31 H27 L24 46 L39 24 H29 Z"/></g>
+  <text x="1216" y="294" class="card-title">Provision and deploy</text>
+  <text x="1216" y="326" class="mono" style="fill:#8764b8">azd provision --preview</text>
+  <text x="1216" y="350" class="small">Review before deploying</text>
+  <text x="1216" y="374" class="mono" style="fill:#8764b8">azd up</text>
+  <text x="1216" y="398" class="small">App resources, then workspace table,</text>
+  <text x="1216" y="422" class="small">DCR, workbook and optional rule</text>
+  <rect x="64" y="516" width="344" height="290" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="84" y="516" width="304" height="5" rx="2.5" fill="#c19c00"/>
+  <circle cx="105" cy="564" r="17" fill="#c19c00"/><text x="105" y="570" class="num" text-anchor="middle">5</text>
+  <g transform="translate(328,540)"><rect width="56" height="56" rx="14" fill="#fbf6dd"/><circle fill="none" stroke="#c19c00" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" cx="20" cy="28" r="7"/><path fill="none" stroke="#c19c00" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M27 28 H42 M36 28 V34 M41 28 V33"/></g>
+  <text x="88" y="634" class="card-title">Create a Function key</text>
+  <text x="88" y="666" class="body">ReceiveGhasAlert &gt;</text>
+  <text x="88" y="690" class="body">Function keys</text>
+  <text x="88" y="714" class="mono" style="fill:#7a6200">azure-devops</text>
+  <text x="88" y="738" class="small">Function-scoped; not host or master</text>
+  <text x="88" y="762" class="small">webhookUrl output excludes the key</text>
+  <path class="flow" d="M410 564 H438"/>
+  <rect x="440" y="516" width="344" height="290" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="460" y="516" width="304" height="5" rx="2.5" fill="#0f6cbd"/>
+  <circle cx="481" cy="564" r="17" fill="#0f6cbd"/><text x="481" y="570" class="num" text-anchor="middle">6</text>
+  <g transform="translate(704,540)"><rect width="56" height="56" rx="14" fill="#e8f1fb"/><circle fill="none" stroke="#0f6cbd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" cx="19" cy="16" r="4"/><circle fill="none" stroke="#0f6cbd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" cx="19" cy="40" r="4"/><circle fill="none" stroke="#0f6cbd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" cx="37" cy="20" r="4"/><path fill="none" stroke="#0f6cbd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M19 20 V36 M37 24 C37 32 26 30 20 36"/></g>
+  <text x="464" y="634" class="card-title">Add service hooks</text>
+  <text x="464" y="666" class="small">Created, state changed, updated</text>
+  <text x="464" y="690" class="small">Per project:</text>
+  <text x="464" y="714" class="mono" style="fill:#0f6cbd">New-GhasServiceHooks.ps1</text>
+  <text x="464" y="738" class="small">Every GHAS project (dryRun first):</text>
+  <text x="464" y="762" class="mono" style="fill:#0f6cbd">create-ghas-service-hooks.yml</text>
+  <path class="flow" d="M786 564 H814"/>
+  <rect x="816" y="516" width="344" height="290" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="836" y="516" width="304" height="5" rx="2.5" fill="#ca5010"/>
+  <circle cx="857" cy="564" r="17" fill="#ca5010"/><text x="857" y="570" class="num" text-anchor="middle">7</text>
+  <g transform="translate(1080,540)"><rect width="56" height="56" rx="14" fill="#fcefe7"/><circle fill="none" stroke="#ca5010" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" cx="28" cy="28" r="13"/><path fill="none" stroke="#ca5010" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M28 20 V28 L34 32"/></g>
+  <rect x="886" y="552" width="92" height="24" rx="12" fill="#ca5010"/><text x="932" y="569" class="pill" text-anchor="middle">OPTIONAL</text>
+  <text x="840" y="634" class="card-title">Backfill alerts</text>
+  <text x="840" y="666" class="small">Seeds alerts that are already active</text>
+  <text x="840" y="690" class="mono" style="fill:#ca5010">dotnet run --project</text>
+  <text x="840" y="714" class="mono" style="fill:#ca5010">.\src\Ghas.Sentinel.Backfill</text>
+  <text x="840" y="738" class="small">One project; active alerts only</text>
+  <text x="840" y="762" class="small">Function key via x-functions-key</text>
+  <path class="flow" d="M1162 564 H1190"/>
+  <rect x="1192" y="516" width="344" height="290" rx="16" fill="#ffffff" stroke="#e7e3f6" stroke-width="1" filter="url(#shadow)"/>
+  <rect x="1212" y="516" width="304" height="5" rx="2.5" fill="#107c10"/>
+  <circle cx="1233" cy="564" r="17" fill="#107c10"/><text x="1233" y="570" class="num" text-anchor="middle">8</text>
+  <g transform="translate(1456,540)"><rect width="56" height="56" rx="14" fill="#e7f3e7"/><circle fill="none" stroke="#107c10" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" cx="25" cy="25" r="10"/><path fill="none" stroke="#107c10" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M32.5 32.5 L42 42"/><path fill="none" stroke="#107c10" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M20 25 L24 29 L30 22"/></g>
+  <text x="1216" y="634" class="card-title">Verify in Sentinel</text>
+  <text x="1216" y="666" class="small">Check service-hook History</text>
+  <text x="1216" y="690" class="small">Query the custom table</text>
+  <text x="1216" y="714" class="mono" style="fill:#107c10">GHASAlerts_CL</text>
+  <text x="1216" y="738" class="small">Open the Sentinel workbook</text>
+  <text x="1216" y="762" class="small">Deduplicate by EventId</text>
+  <path class="flow" d="M1364 466 V491 H236 V514"/>
+  <text x="64" y="866" class="small">Commands create or modify Azure and Azure DevOps resources only when an authorized operator runs them; confirm subscriptions, regions and permissions first.</text>
+</svg>

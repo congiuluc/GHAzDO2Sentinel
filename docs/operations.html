@@ -41,6 +41,10 @@
 
           <section class="content-section" id="operations">
             <h2>Keep the signal useful</h2>
+            <figure class="infographic">
+              <a href="assets/operations-overview.svg"><img src="assets/operations-overview.svg" alt="Operations overview: least-privilege access with a function-scoped key and managed identity, SAS only for optional Service Bus hooks; privacy settings shape Sentinel records, not raw queue JSON, and bodies or keys are never logged; monitoring through the workbook, Application Insights traces, Service Bus metrics and the dead-letter queue; troubleshooting by HTTP status 202, 400/413/415, 401 and 503, with dead-lettering after 10 deliveries; routine governance with the audit pipeline, rerunning hook creation for new GHAS projects, and second-key rotation." width="1600" height="900" loading="lazy" decoding="async"></a>
+              <figcaption>Security, privacy, monitoring, troubleshooting and governance at a glance.</figcaption>
+            </figure>
             <div class="cards two">
               <article class="card"><h3>Privacy by default</h3><p>Raw events and physical and logical locations are excluded by default. Backfill selects an allowlist of top-level alert fields.</p></article>
               <article class="card"><h3>Least-privilege paths</h3><p>The webhook uses a dedicated Function key. Managed identity authorizes storage, queue send/receive, and DCR publishing. SAS or service connections are only for the optional Azure Service Bus service hooks; SAS is disabled in the default webhook mode.</p></article>
