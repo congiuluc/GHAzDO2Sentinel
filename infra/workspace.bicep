@@ -1,9 +1,11 @@
 targetScope = 'resourceGroup'
 
 @description('Name of the existing Microsoft Sentinel Log Analytics workspace.')
+@minLength(4)
 param workspaceName string
 
 @description('Region of the workspace and its data collection rule.')
+@minLength(1)
 param workspaceRegion string
 
 @description('AZD environment name used in resource names.')

@@ -8,15 +8,19 @@ param location string = resourceGroup().location
 param environmentName string
 
 @description('Subscription containing the existing Microsoft Sentinel workspace.')
+@minLength(1)
 param workspaceSubscriptionId string
 
 @description('Resource group containing the existing Microsoft Sentinel workspace.')
+@minLength(1)
 param workspaceResourceGroup string
 
 @description('Name of the existing Microsoft Sentinel Log Analytics workspace.')
+@minLength(4)
 param workspaceName string
 
 @description('Region of the existing workspace; the DCR must be deployed in this region.')
+@minLength(1)
 param workspaceRegion string
 
 @description('Create the optional GHAS secret-alert analytics rule.')

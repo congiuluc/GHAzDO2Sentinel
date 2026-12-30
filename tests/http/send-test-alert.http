@@ -8,7 +8,7 @@
 # Local Core Tools normally does not enforce function keys.
 #
 # Legacy direct Service Bus example only (last request, set @authorization):
-#   - SAS:      SharedAccessSignature sr=...&sig=...&se=...&skn=sendOnly  (see MANUAL_SETUP.md §14.1)
+#   - SAS:      SharedAccessSignature sr=...&sig=...&se=...&skn=sendOnly  (see setup/MANUAL_SETUP.md §13.3)
 #   - Entra ID: Bearer <token>  from  az account get-access-token --resource https://servicebus.azure.net --query accessToken -o tsv
 #               (requires Azure Service Bus Data Sender on the queue)
 # Direct Service Bus returns 201 Created rather than 202 Accepted.
