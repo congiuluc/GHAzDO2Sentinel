@@ -1,0 +1,89 @@
+# Hourly during working hours: for every project with Advanced Security enabled, ensures the
+# Azure Service Bus service connection and the three GHAS alert service hooks exist.
+# Requires the secret variable GhasHookPat. See README.md for the one-time Azure setup.
+
+trigger: none
+pr: none
+
+schedules:
+  # Cron is UTC. This window covers 08:00-18:00 Europe/Rome in both CET and CEST;
+  # the first step skips the hours that fall outside it.
+  - cron: '0 6-17 * * Mon-Fri'
+    displayName: Hourly during working hours
+    branches:
+      include:
+        - main
+    always: true
+
+parameters:
+  - name: dryRun
+    displayName: Dry run (report only, create nothing)
+    type: boolean
+    default: false
+
+variables:
+  # Replace these values before the first run.
+  bootstrapConnection: '<azure-resource-manager-service-connection>'
+  managedIdentityName: '<user-assigned-managed-identity>'
+  managedIdentityResourceGroup: '<resource-group>'
+  serviceBusNamespace: '<namespace-without-suffix>'
+  serviceBusQueue: ghas
+  ghasServiceConnectionName: ghas-servicebus
+  workingTimeZone: Europe/Rome
+  workingStartHour: 8
+  workingEndHour: 18
+
+pool:
+  vmImage: windows-latest
+
+steps:
+  - checkout: self
+    persistCredentials: false
+
+  - pwsh: |
+      $zone = [TimeZoneInfo]::FindSystemTimeZoneById($env:WORKINGTIMEZONE)
+      $now = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $zone)
+      $inWindow = $env:BUILD_REASON -ne 'Schedule' -or (
+        $now.DayOfWeek -notin 'Saturday', 'Sunday' -and
+        $now.Hour -ge [int]$env:WORKINGSTARTHOUR -and $now.Hour -le [int]$env:WORKINGENDHOUR)
+      Write-Host "Local time: $now; run sync: $inWindow"
+      Write-Host "##vso[task.setvariable variable=runSync]$inWindow"
+    displayName: Check working hours
+
+  - task: AzureCLI@2
+    displayName: Ensure GHAS service connection and Service Bus hooks
+    condition: and(succeeded(), eq(variables['runSync'], 'True'))
+    inputs:
+      azureSubscription: ${{ variables.bootstrapConnection }}
+      scriptType: pscore
+      scriptLocation: inlineScript
+      inlineScript: |
+        & .\scripts\Sync-GhasServiceHooks.ps1 `
+          -OrganizationUrl $env:AZDO_ORGANIZATION_URL `
+          -AuthenticationMode ServiceConnection `
+          -NamespaceName $env:SENTINEL_NAMESPACE `
+          -QueueName $env:SENTINEL_QUEUE `
+          -ServiceConnectionName $env:CONNECTION_NAME `
+          -ServiceConnectionProject $env:CONNECTION_PROJECT `
+          -ManagedIdentityName $env:IDENTITY_NAME `
+          -ManagedIdentityResourceGroup $env:IDENTITY_RESOURCE_GROUP `
+          -ReportPath (Join-Path $env:REPORT_DIRECTORY 'ghas-hooks-sync.json') `
+          -DryRun:([bool]::Parse($env:DRY_RUN))
+    env:
+      AZDO_ORGANIZATION_URL: $(System.CollectionUri)
+      AZDO_ACCESS_TOKEN: $(GhasHookPat)
+      SENTINEL_NAMESPACE: $(serviceBusNamespace)
+      SENTINEL_QUEUE: $(serviceBusQueue)
+      CONNECTION_NAME: $(ghasServiceConnectionName)
+      CONNECTION_PROJECT: $(System.TeamProject)
+      IDENTITY_NAME: $(managedIdentityName)
+      IDENTITY_RESOURCE_GROUP: $(managedIdentityResourceGroup)
+      DRY_RUN: ${{ parameters.dryRun }}
+      REPORT_DIRECTORY: $(Build.ArtifactStagingDirectory)\ghas-hooks-sync
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish GHAS hook sync report
+    condition: and(succeededOrFailed(), eq(variables['runSync'], 'True'))
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)\ghas-hooks-sync
+      artifact: ghas-hook-sync

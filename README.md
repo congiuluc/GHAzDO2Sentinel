@@ -310,6 +310,23 @@ For an offline check of the auditor, run `pwsh -NoProfile -File .\tests\scripts\
 
 Define the secret variable `GhasHookPat`. It needs the same organization-wide visibility as the audit PAT, plus Service Hooks: Read & write (`vso.hooks_write`). Use the optional `projects` parameter (comma-separated names or IDs) to limit the scope. Projects that are already compliant are skipped. Conflicting subscriptions (different route, destination or credential, or disabled) are reported as `Failed` and left unchanged. The run fails after processing every project if any project failed. The `ghas-hook-sync` artifact contains a credential-free JSON report. Run the audit pipeline afterwards to confirm coverage. Offline test: `pwsh -NoProfile -File .\tests\scripts\Sync-GhasServiceHooks.Tests.ps1`.
 
+### Scheduled Service Bus sync pipeline
+
+`pipelines/sync-ghas-servicebus-hooks.yml` runs hourly, Monday to Friday, 08:00-18:00 Europe/Rome (holidays are not excluded). For Service Bus delivery mode only. For every GHAS-enabled project it:
+
+1. Checks for the service connection `ghas-servicebus`. A single Azure Resource Manager connection with workload identity federation is created in the pipeline's own project if missing, its federated credential is added to the managed identity, and it is shared with each project that lacks it.
+2. Checks the three alert service hooks to the queue through that connection and creates the missing ones. Webhook or differently configured subscriptions are reported as `Failed` and left unchanged.
+
+One-time setup:
+
+- Deploy with `SERVICE_HOOK_DELIVERY_MODE=ServiceBus` and `SERVICEBUS_SAS_ENABLED=false`.
+- Create a user-assigned managed identity and grant it **Azure Service Bus Data Sender** on the queue. The pipeline does not create role assignments.
+- Create a bootstrap Azure Resource Manager service connection for the pipeline. In the identity's subscription (its default subscription), it needs to read the identity and manage its federated credentials (**Managed Identity Contributor** on that identity).
+- Define the secret variable `GhasHookPat` with the permissions described above, plus Service Connections: Read, query & manage (`vso.serviceendpoint_manage`). Its user must be able to create service connections in the pipeline's project and in the target projects.
+- Replace the `<...>` values in the YAML `variables` block. The schedule applies to the `main` branch.
+
+Run it manually with `dryRun=true` first. Scheduled runs use `dryRun=false`. Anyone who can use the shared connection, or edit service hooks in a project that has it, can send to the queue; keep the identity limited to that role.
+
 ## Backfill active alerts
 
 For a guided first load using the HTTP webhook, see the [backfill notebook](setup/BACKFILL.ipynb) (Italian).
