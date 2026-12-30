@@ -76,6 +76,16 @@ azd env set ENABLE_ANALYTICS_RULE true
 
 Set this value explicitly to `true` or `false` before provisioning; `true` creates the scheduled secret-alert rule.
 
+Choose the storage and Key Vault network mode before provisioning:
+
+```powershell
+azd env set PRIVATE_DATA_NETWORK_ENABLED false  # public endpoints (default; policy must allow them)
+# Or:
+azd env set PRIVATE_DATA_NETWORK_ENABLED true   # dedicated private data network
+```
+
+The private option creates billable networking resources and keeps Function/SCM ingress, Service Bus and Monitor public. See [dedicated private storage and Key Vault](#optional-dedicated-private-storage-and-key-vault) for prerequisites. Existing hub-spoke settings take precedence. If `azd env config get infra.parameters` contains a previously prompted `privateDataNetwork` value, update it to match the selected mode or remove that override with `azd env config unset infra.parameters.privateDataNetwork`.
+
 Service-hook delivery mode (default `Webhook`):
 
 ```powershell
@@ -104,7 +114,7 @@ Use the returned location for `SENTINEL_WORKSPACE_REGION` and confirm Microsoft 
 
 The Function carries the `azd-service-name: function` tag so azd can discover its deployment target. The optional analytics rule is deployed after the custom table it queries.
 
-To create and configure every resource manually through the Azure portal, Microsoft Sentinel, and Azure DevOps UI instead, follow [MANUAL_SETUP.md](MANUAL_SETUP.md) (Italian).
+For manual resource-by-resource setup using Azure CLI, with portal steps as an alternative, follow [MANUAL_SETUP.md](setup/MANUAL_SETUP.md) or the guided [Jupyter notebook](setup/MANUAL_SETUP.ipynb) (Italian).
 
 The deployment uses a cross-resource-group module for the existing workspace. The deploying identity must have the needed access in both subscriptions if the workspace is in a different subscription. Keep the Function app region and workspace/DCR region aligned where required by Azure Monitor.
 
@@ -115,6 +125,12 @@ If provisioning reports `ResourceGroupNotFound`, check whether the missing group
 Flex Consumption's runtime configuration uses `dotnet-isolated` version `10.0` (not the display version `10`).
 
 Previously prompted Bicep parameter values can be stored separately from environment variables. Inspect them with `azd env config get infra.parameters`; correct stale `workspaceSubscriptionId`, `workspaceResourceGroup`, `workspaceName`, and `workspaceRegion` values with `azd env config set infra.parameters.<parameter> <value>`, as well as the corresponding `SENTINEL_WORKSPACE_*` variables above. Use `--environment <environment-name>` to target a specific environment.
+
+An `InvalidTemplate` error naming `/GHASAlerts_CL` indicates that the workspace name is empty. An empty workspace region can also cause `LocationRequired`. Supply the name and actual region of an existing Sentinel-enabled workspace, not the application resource group or its region unless they are also the workspace's group and region. Check and correct both the environment variables and any previously prompted values as described above, then retry `azd up`. Resources created before the failure remain in Azure and can be reused by the same deployment.
+
+For `BlobUploadFailedException` with HTTP 403, check the storage account's **actual** public-network setting, private endpoints, Function VNet integration and managed-identity Blob roles. Azure Policy can override a requested public setting. If public access is blocked, select the private data network and review its prerequisites instead of temporarily opening storage; the Function host also needs continuing storage connectivity. A private endpoint and role assignments alone do not prove that DNS, network access or RBAC propagation is working.
+
+After creating private networking, allow time for configuration and permissions to propagate, then retry with `azd deploy function`. If 403 persists, use Blob diagnostic logs to distinguish network and authorization failures. Allowing the deployer's IP on storage does not necessarily allow the separate Function deployment service to upload the package.
 
 Check a reported empty Function package independently with `azd package function --no-prompt`. If it succeeds, fix the provisioning target rather than changing the project or publish output path. If it fails, run `dotnet publish .\src\Ghas.Sentinel.Function\Ghas_Sentinel_Function.csproj --configuration Release` to expose build errors before retrying.
 
@@ -131,7 +147,7 @@ azd up
 
 This mode creates a `10.74.0.0/24` VNet in the application region, a `/27` subnet delegated to `Microsoft.App/environments` for Flex Consumption, a separate `/27` private-endpoint subnet, and four private endpoints with DNS zones/VNet links for Storage Blob, Queue, Table, and Key Vault. Register `Microsoft.App` in the application subscription before provisioning. Storage and Key Vault public access remain disabled; storage shared keys remain disabled. This mode does not change the existing Key Vault purge-protection setting.
 
-**Hybrid boundary:** Service Bus stays Standard with its authenticated public endpoint and SAS support; Monitor ingestion and the Function/SCM endpoints stay public. azd pushes code to the authenticated SCM endpoint, and the deployment service writes to private Blob storage through VNet integration using the managed identity. A VPN or deployment VM is not needed for this mode. Direct storage and Key Vault data operations still require private network connectivity. Four hourly-billed private endpoints, private-link traffic, and private DNS incur additional charges.
+**Hybrid boundary:** Service Bus stays Standard with its authenticated public endpoint and SAS support; Monitor ingestion and the Function/SCM endpoints stay public. azd pushes code to the authenticated SCM endpoint, and the deployment service is configured to write to private Blob storage through VNet integration using the managed identity. Confirm endpoint approval, DNS, routing and role propagation if publishing fails. Direct storage and Key Vault data operations require private network connectivity. Four hourly-billed private endpoints, private-link traffic, and private DNS incur additional charges.
 
 The existing hub-spoke `privateNetwork` object takes precedence if both options are supplied; no dedicated VNet is created in that case. Omitting both options preserves the public deployment. Disabling either private mode is not a cleanup mechanism: existing private endpoints and DNS resources are not removed by incremental deployment.
 
@@ -295,6 +311,8 @@ For an offline check of the auditor, run `pwsh -NoProfile -File .\tests\scripts\
 Define the secret variable `GhasHookPat`. It needs the same organization-wide visibility as the audit PAT, plus Service Hooks: Read & write (`vso.hooks_write`). Use the optional `projects` parameter (comma-separated names or IDs) to limit the scope. Projects that are already compliant are skipped. Conflicting subscriptions (different route, destination or credential, or disabled) are reported as `Failed` and left unchanged. The run fails after processing every project if any project failed. The `ghas-hook-sync` artifact contains a credential-free JSON report. Run the audit pipeline afterwards to confirm coverage. Offline test: `pwsh -NoProfile -File .\tests\scripts\Sync-GhasServiceHooks.Tests.ps1`.
 
 ## Backfill active alerts
+
+For a guided first load using the HTTP webhook, see the [backfill notebook](setup/BACKFILL.ipynb) (Italian).
 
 The backfill utility lists the enabled repositories of one Azure DevOps project that have Code Security or Secret Protection turned on, retrieves active alerts with continuation-token pagination, and enqueues only alerts whose returned state is `Active`. Azure DevOps reads are retried on 408, 429 and 5xx. It does not import closed or dismissed alerts.
 

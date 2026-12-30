@@ -1,10 +1,10 @@
-# Configurazione manuale tramite interfaccia grafica
+# Configurazione manuale con Azure CLI
 
-Questa guida descrive come creare e configurare **manualmente**, dal portale Azure, dal portale Microsoft Sentinel/Defender e da Azure DevOps, tutte le risorse che `infra/main.bicep` crea automaticamente. Usala quando non puoi usare `azd`, Azure CLI o pipeline IaC.
+Questa guida descrive come creare e configurare **manualmente, risorsa per risorsa con Azure CLI**, le risorse che `infra/main.bicep` crea automaticamente. I passaggi nel portale Azure, Microsoft Sentinel/Defender e Azure DevOps sono un'alternativa, non un'aggiunta ai comandi CLI: scegli un percorso per ogni risorsa, senza crearla due volte. I comandi CLI successivi presuppongono che quelli precedenti abbiano inizializzato le variabili: se cambi percorso, recupera prima i nomi e gli ID delle risorse già create.
 
-> I nomi dei menu del portale possono cambiare leggermente nel tempo. In caso di differenze, cerca la voce equivalente. Le impostazioni da applicare sono quelle elencate nelle tabelle.
+Per eseguire il percorso guidato, pubblico o con rete dati privata dedicata, usa il [notebook Jupyter](MANUAL_SETUP.ipynb). Non eseguire automaticamente tutte le celle: verifica i valori e le risorse prima di ogni operazione. La rete hub & spoke e i service hook diretti sono trattati separatamente in questa guida.
 
-> Ogni passaggio include un blocco **Alternativa con Azure CLI** con i comandi equivalenti. Requisiti e variabili comuni sono nel [passaggio 0](#0-prerequisiti-e-valori-da-annotare).
+> I menu del portale possono cambiare; le impostazioni indicate rimangono il riferimento. La procedura comporta costi e modifica risorse Azure e, se configurati, service hook Azure DevOps. Verifica gli ambiti e le autorizzazioni prima di procedere.
 
 ## Indice
 
@@ -38,7 +38,7 @@ Questa guida descrive come creare e configurare **manualmente**, dal portale Azu
   - sul gruppo di risorse applicativo: creazione risorse e assegnazione ruoli (ad esempio **Owner**, oppure **Contributor** + **Role Based Access Control Administrator**/**User Access Administrator**);
   - sul gruppo di risorse del workspace: creazione di DCE, DCR, tabelle, workbook e regole Sentinel, più assegnazione ruoli sulla DCR (ad esempio **Contributor** + **Microsoft Sentinel Contributor** + **Role Based Access Control Administrator**).
 - Permessi Azure DevOps: **Project Administrator** (o permessi *Edit/View subscriptions* sui service hook).
-- Per la pubblicazione del codice: .NET 10 SDK e Visual Studio Code con estensione **Azure Functions**, oppure Visual Studio.
+- Per la pubblicazione del codice: .NET 10 SDK; per le alternative grafiche anche Visual Studio Code con estensione **Azure Functions**, oppure Visual Studio.
 
 ### Scheda dei valori
 
@@ -46,6 +46,7 @@ Compila questa tabella durante la procedura: i valori servono nei passaggi succe
 
 | Valore | Esempio | Dove si ottiene |
 | --- | --- | --- |
+| Tenant Microsoft Entra | GUID | Microsoft Entra ID > Overview > Tenant ID |
 | Sottoscrizione applicativa | `xxxxxxxx-...` | Passaggio 2 |
 | Gruppo di risorse applicativo | `rg-ghas-sentinel-prod` | Passaggio 2 |
 | Area applicativa | `West Europe` | Passaggio 2 (deve supportare Flex Consumption) |
@@ -57,7 +58,7 @@ Compila questa tabella durante la procedura: i valori servono nei passaggi succe
 | Namespace Service Bus | `sb-ghas-prod` | Passaggio 6 |
 | Nome coda | `ghas` (obbligatorio in minuscolo, coerente con la Function e gli script) | Passaggio 6 |
 | Nome Key Vault | `kv-ghas-prod` | Passaggio 7 |
-| URI Logs ingestion della DCE | `https://dce-ghas-...ingest.monitor.azure.com` | Passaggio 8 |
+| URI Logs Ingestion della DCR (oppure della DCE) | `https://...ingest.monitor.azure.com` | Passaggio 8 |
 | Immutable ID della DCR | `dcr-xxxxxxxx...` | Passaggio 8 |
 | Nome stream della DCR | `Custom-GHASAlerts_CL` | Passaggio 8 |
 | Nome Function App | `func-ghas-prod` | Passaggio 9 |
@@ -65,23 +66,30 @@ Compila questa tabella durante la procedura: i valori servono nei passaggi succe
 > I nomi di storage account, Service Bus, Key Vault e Function App devono essere **univoci a livello globale**.
 
 
-### Alternativa con Azure CLI
+### Preparazione Azure CLI
 
-Ogni passaggio di questa guida termina con un blocco **Alternativa con Azure CLI** che esegue le stesse operazioni da riga di comando. Requisiti:
+Esegui prima i comandi di ogni sezione nell'ordine indicato. I passaggi nel portale sono riportati come alternativa. Requisiti:
 
-- **PowerShell 7.4 o successivo**: i comandi usano l'operatore ternario e passano JSON tra apici singoli ad `az`, che Windows PowerShell 5.1 non gestisce correttamente;
+- **PowerShell 7.4 o successivo**: i comandi usano l'operatore ternario e arrestano l'esecuzione se un comando nativo fallisce;
 - Azure CLI aggiornata (`az upgrade`) ed estensione `log-analytics` per la verifica del passaggio 14;
 - esegui i comandi dalla radice del repository e nella stessa sessione, perché i passaggi successivi riusano le variabili.
+- Verifica di lavorare sul tenant e sulle sottoscrizioni corretti. I comandi creano o aggiornano risorse reali: non riutilizzare nomi di risorse esistenti senza averne valutato l'impatto.
+- Le assegnazioni RBAC possono richiedere diversi minuti per propagarsi. Non ripetere una creazione fallita senza prima verificare cosa è già stato creato.
+
+Per la query facoltativa del passaggio 14, installa l'estensione una volta con `az extension add --name log-analytics`; per controllare se è già presente usa `az extension list -o table`.
 
 Variabili comuni, da impostare una volta per sessione:
 
 ```powershell
-az login
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 
-$appSub     = '<id-sottoscrizione-applicativa>'
+$tenantId   = '<tenant-id>'
+$networkMode = 'Public' # Public or Private
+$appSub     = '<application-subscription-id>'
 $rg         = 'rg-ghas-sentinel-prod'
 $location   = 'westeurope'
-$wsSub      = '<id-sottoscrizione-workspace>'
+$wsSub      = '<workspace-subscription-id>'
 $wsRg       = 'rg-sentinel'
 $wsName     = 'law-sentinel'
 $wsLocation = 'westeurope'
@@ -94,26 +102,30 @@ $kv         = 'kv-ghas-prod'
 $dcrName    = 'dcr-ghas-prod'
 $func       = 'func-ghas-prod'
 $stream     = 'Custom-GHASAlerts_CL'
+$workbookName = '<stable-workbook-guid>'
+$ruleName     = '<stable-rule-guid>'
 
+if ($networkMode -notin @('Public', 'Private')) { throw 'Set networkMode to Public or Private.' }
+$dataNetworkAccess = if ($networkMode -eq 'Private') { 'Disabled' } else { 'Enabled' }
+$dataNetworkDefault = if ($networkMode -eq 'Private') { 'Deny' } else { 'Allow' }
+$privateDataNetwork = if ($networkMode -eq 'Private') { 'true' } else { 'false' }
+az login --tenant $tenantId
 az account set --subscription $appSub
 $wsId = az monitor log-analytics workspace show --subscription $wsSub -g $wsRg -n $wsName --query id -o tsv
+az monitor log-analytics workspace show --subscription $wsSub -g $wsRg -n $wsName --query '{id:id,location:location}' -o json
 ```
+
+Imposta `$tenantId` sul tenant che ha accesso alle sottoscrizioni applicativa e del workspace. Genera due GUID una sola volta con `[guid]::NewGuid().Guid` e conservali per aggiornare le stesse risorse. Verifica che il workspace sia già abilitato a Sentinel e che `$wsLocation` corrisponda alla sua area. Non salvare PAT, chiavi Function o stringhe SAS nel notebook.
+
+Scegli `Public` solo se le policy consentono l'accesso pubblico a storage e Key Vault. `Private` crea una rete dati dedicata: quattro private endpoint, zone DNS e VNet `10.74.0.0/24`, con costi aggiuntivi. Verifica che l'intervallo non sia in conflitto con reti collegate e che il provider `Microsoft.App` sia registrato. Service Bus, Monitor e il webhook autenticato restano pubblici; le operazioni dirette sui dati di storage e Key Vault richiedono un client connesso alla rete privata. Per un hub & spoke esistente usa invece il [passaggio 15](#15-rete-privata-hub--spoke-facoltativa).
 
 ---
 
 ## 1. Alternativa rapida: modello personalizzato dal portale
 
-Se è consentito usare un modello ARM dal portale, puoi creare quasi tutto con un'unica distribuzione e poi saltare ai passaggi [10](#10-pubblicazione-del-codice-della-function) e [13](#13-service-hook-azure-devops).
+Questa sezione è **facoltativa e non fa parte dell'installazione manuale risorsa per risorsa**. Se usi il modello con CLI o portale, non eseguire i passaggi di creazione 3–9 e 11–12: la distribuzione crea risorse con nomi generati, diversi dalle variabili di esempio. Usa i valori degli output per pubblicazione, hook e verifica; crea prima il gruppo del passaggio 2.
 
-1. Rigenera `infra/main.json` dal Bicep corrente: in Visual Studio Code, con l'estensione **Bicep**, fai clic destro su `infra/main.bicep` > **Build ARM Template**. Il file `infra/main.json` presente nel repository potrebbe non essere allineato al Bicep.
-2. Nel portale Azure cerca **Deploy a custom template** (Distribuisci un modello personalizzato) > **Build your own template in the editor** > **Load file** > seleziona `infra/main.json` > **Save**.
-3. Seleziona sottoscrizione e gruppo di risorse applicativo, quindi compila i parametri: `environmentName`, `workspaceSubscriptionId`, `workspaceResourceGroup`, `workspaceName`, `workspaceRegion`, `enableAnalyticsRule` (`true` o `false`). Lascia `privateNetwork` vuoto per la distribuzione pubblica. Lascia `serviceHookDeliveryMode` su `Webhook` (predefinito) oppure imposta `ServiceBus` per usare i service hook Azure Service Bus diretti alla coda (§13.2–13.3); solo in quest'ultimo caso `serviceBusSasEnabled` abilita SAS e il criterio `sendOnly`.
-4. **Review + create** > **Create**. Al termine, apri la distribuzione > **Outputs** per leggere i nomi delle risorse.
-
-Il resto di questa guida descrive la procedura completamente manuale, risorsa per risorsa.
-
-
-### Alternativa con Azure CLI
+### Azure CLI
 
 Usa direttamente `infra/main.bicep`, senza dover rigenerare `main.json`. Crea prima il gruppo di risorse ([passaggio 2](#2-gruppo-di-risorse)).
 
@@ -121,41 +133,43 @@ Usa direttamente `infra/main.bicep`, senza dover rigenerare `main.json`. Crea pr
 az deployment group create -g $rg --template-file infra/main.bicep `
   --parameters environmentName=prod workspaceSubscriptionId=$wsSub workspaceResourceGroup=$wsRg `
                workspaceName=$wsName workspaceRegion=$wsLocation enableAnalyticsRule=true `
-               serviceHookDeliveryMode=Webhook `
+               serviceHookDeliveryMode=Webhook privateDataNetwork=$privateDataNetwork `
   --query properties.outputs
 ```
 
-Per la rete privata, copia `infra/private-network.example.bicepparam`, compila i valori e usa `az deployment group create -g $rg --parameters <file>.bicepparam`. Dopo la distribuzione, continua con i passaggi [10](#10-pubblicazione-del-codice-della-function) e [13](#13-service-hook-azure-devops).
+Per una rete hub & spoke esistente, copia invece `infra/private-network.example.bicepparam`, compila i valori e usa `az deployment group create -g $rg --parameters <file>.bicepparam`. Annota gli output e imposta `$func`, `$sb`, `$queue` e `$kv` sui nomi restituiti prima dei passaggi [10](#10-pubblicazione-del-codice-della-function), [13](#13-service-hook-azure-devops) e [14](#14-verifica-end-to-end).
+
+### Alternativa nel portale
+
+1. Rigenera `infra/main.json` dal Bicep corrente: in Visual Studio Code, con l'estensione **Bicep**, fai clic destro su `infra/main.bicep` > **Build ARM Template**. Il file `infra/main.json` presente nel repository potrebbe non essere allineato al Bicep.
+2. Nel portale Azure cerca **Deploy a custom template** (Distribuisci un modello personalizzato) > **Build your own template in the editor** > **Load file** > seleziona `infra/main.json` > **Save**.
+3. Seleziona sottoscrizione e gruppo di risorse applicativo, quindi compila i parametri: `environmentName`, `workspaceSubscriptionId`, `workspaceResourceGroup`, `workspaceName`, `workspaceRegion`, `enableAnalyticsRule` (`true` o `false`). Lascia `privateNetwork` vuoto e imposta `privateDataNetwork` su `false` per la rete pubblica o `true` per la rete dati privata dedicata. Lascia `serviceHookDeliveryMode` su `Webhook` (predefinito) oppure imposta `ServiceBus` per usare i service hook Azure Service Bus diretti alla coda (§13.2–13.3); solo in quest'ultimo caso `serviceBusSasEnabled` abilita SAS e il criterio `sendOnly`.
+4. **Review + create** > **Create**. Al termine, apri la distribuzione > **Outputs** per leggere i nomi delle risorse.
+
+Il resto di questa guida descrive la procedura completamente manuale, risorsa per risorsa.
 
 ---
 
 ## 2. Gruppo di risorse
+
+### Azure CLI
+
+```powershell
+az group create -n $rg -l $location --tags workload=ghas-sentinel
+```
+
+### Alternativa nel portale
 
 1. Portale Azure > **Resource groups** > **+ Create**.
 2. Seleziona la **sottoscrizione applicativa**, inserisci il nome e scegli un'**area che supporta Flex Consumption**. Preferibilmente usa la stessa area del workspace.
 3. Facoltativo: aggiungi tag (ad esempio `workload=ghas-sentinel`).
 4. **Review + create** > **Create**.
 
-
-### Alternativa con Azure CLI
-
-```powershell
-az group create -n $rg -l $location --tags workload=ghas-sentinel
-```
-
 ---
 
 ## 3. Identità gestita assegnata dall'utente
 
-La Function usa questa identità per storage, Service Bus e Logs Ingestion API. Non vengono usate chiavi.
-
-1. Portale > **Managed Identities** > **+ Create**.
-2. Sottoscrizione, gruppo di risorse e area applicativi; nome, ad esempio `id-ghas-prod`.
-3. **Review + create** > **Create**.
-4. Apri l'identità > **Overview** e annota **Client ID** e **Object (principal) ID**.
-
-
-### Alternativa con Azure CLI
+### Azure CLI
 
 ```powershell
 az identity create -g $rg -n $idName -l $location --output none
@@ -164,9 +178,41 @@ $idClientId    = az identity show -g $rg -n $idName --query clientId -o tsv
 $idPrincipalId = az identity show -g $rg -n $idName --query principalId -o tsv
 ```
 
+### Alternativa nel portale
+
+La Function usa questa identità per storage, Service Bus e Logs Ingestion API. Non vengono usate chiavi.
+
+1. Portale > **Managed Identities** > **+ Create**.
+2. Sottoscrizione, gruppo di risorse e area applicativi; nome, ad esempio `id-ghas-prod`.
+3. **Review + create** > **Create**.
+4. Apri l'identità > **Overview** e annota **Client ID** e **Object (principal) ID**.
+
 ---
 
 ## 4. Storage account
+
+### Azure CLI
+
+Le chiavi condivise restano disabilitate; la Function usa l'identità gestita. Il contenitore viene creato tramite il piano di controllo (`container-rm`), quindi non serve un ruolo dati per l'utente.
+
+```powershell
+az storage account create -g $rg -n $st -l $location --kind StorageV2 --sku Standard_LRS `
+  --access-tier Hot --https-only true --min-tls-version TLS1_2 `
+  --allow-blob-public-access false --allow-shared-key-access false --public-network-access $dataNetworkAccess --default-action $dataNetworkDefault --bypass None
+$stId = az storage account show -g $rg -n $st --query id -o tsv
+$actualStorageAccess = az storage account show -g $rg -n $st --query publicNetworkAccess -o tsv
+if ($actualStorageAccess -ne $dataNetworkAccess) { throw "Storage network access is $actualStorageAccess, expected $dataNetworkAccess. Check Azure Policy and choose a compatible network mode." }
+
+az storage container-rm create -g $rg --storage-account $st -n function-packages --public-access off
+
+foreach ($role in 'Storage Blob Data Owner', 'Storage Blob Data Contributor',
+                  'Storage Queue Data Contributor', 'Storage Table Data Contributor') {
+  az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
+    --role $role --scope $stId --output none
+}
+```
+
+### Alternativa nel portale
 
 Lo storage ospita lo stato dell'host Functions e il contenitore dei pacchetti di distribuzione.
 
@@ -206,46 +252,69 @@ Storage account > **Access control (IAM)** > **+ Add** > **Add role assignment**
 - **Storage Queue Data Contributor**
 - **Storage Table Data Contributor**
 
-
-### Alternativa con Azure CLI
-
-L'accesso con chiave resta abilitato temporaneamente e viene disabilitato al passaggio 9, come nella procedura del portale. Il contenitore viene creato tramite il piano di controllo (`container-rm`), quindi non serve un ruolo dati per l'utente.
-
-```powershell
-az storage account create -g $rg -n $st -l $location --kind StorageV2 --sku Standard_LRS `
-  --access-tier Hot --https-only true --min-tls-version TLS1_2 `
-  --allow-blob-public-access false --allow-shared-key-access true --public-network-access Enabled
-$stId = az storage account show -g $rg -n $st --query id -o tsv
-
-az storage container-rm create -g $rg --storage-account $st -n function-packages --public-access off
-
-foreach ($role in 'Storage Blob Data Owner', 'Storage Blob Data Contributor',
-                  'Storage Queue Data Contributor', 'Storage Table Data Contributor') {
-  az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
-    --role $role --scope $stId --output none
-}
-```
-
 ---
 
 ## 5. Application Insights
 
-1. Portale > **Application Insights** > **+ Create**.
-2. Gruppo di risorse e area applicativi; nome, ad esempio `appi-ghas-prod`.
-3. **Resource mode**: Workspace-based; **Log Analytics Workspace**: seleziona il **workspace Sentinel** (anche se si trova in un'altra sottoscrizione).
-4. **Review + create** > **Create**.
-
-
-### Alternativa con Azure CLI
+### Azure CLI
 
 ```powershell
 az monitor app-insights component create -g $rg --app $appi -l $location `
   --kind web --application-type web --workspace $wsId
 ```
 
+### Alternativa nel portale
+
+1. Portale > **Application Insights** > **+ Create**.
+2. Gruppo di risorse e area applicativi; nome, ad esempio `appi-ghas-prod`.
+3. **Resource mode**: Workspace-based; **Log Analytics Workspace**: seleziona il **workspace Sentinel** (anche se si trova in un'altra sottoscrizione).
+4. **Review + create** > **Create**.
+
 ---
 
 ## 6. Service Bus: namespace, coda, SAS e RBAC
+
+### Azure CLI
+
+```powershell
+# Webhook mode: local SAS authentication is disabled.
+az servicebus namespace create -g $rg -n $sb -l $location --sku Standard `
+  --min-tls 1.2 --disable-local-auth true --public-network-access Enabled
+
+az servicebus queue create -g $rg --namespace-name $sb -n $queue `
+  --max-delivery-count 10 --default-message-time-to-live P14D --lock-duration PT5M `
+  --enable-dead-lettering-on-message-expiration true `
+  --enable-duplicate-detection true --duplicate-detection-history-time-window PT10M
+
+$queueId = az servicebus queue show -g $rg --namespace-name $sb -n $queue --query id -o tsv
+az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
+  --role 'Azure Service Bus Data Receiver' --scope $queueId --output none
+az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
+  --role 'Azure Service Bus Data Sender' --scope $queueId --output none
+
+$sbId = az servicebus namespace show -g $rg -n $sb --query id -o tsv
+$diagnosticsFile = [IO.Path]::GetTempFileName()
+try {
+  @{ properties = @{ workspaceId = $wsId
+     logs = @(@{ categoryGroup = 'allLogs'; enabled = $true })
+     metrics = @(@{ category = 'AllMetrics'; enabled = $true }) } } |
+    ConvertTo-Json -Depth 6 | Set-Content -Path $diagnosticsFile -Encoding utf8
+  az rest --method put --url "https://management.azure.com${sbId}/providers/Microsoft.Insights/diagnosticSettings/servicebus-to-sentinel?api-version=2021-05-01-preview" `
+    --body "@$diagnosticsFile" --output none
+} finally {
+  Remove-Item -LiteralPath $diagnosticsFile -Force
+}
+```
+
+Solo per gli hook diretti SAS abilita la local authentication sul namespace e crea il criterio `sendOnly` sulla coda prima del passaggio 13.3:
+
+```powershell
+az servicebus namespace update -g $rg -n $sb --disable-local-auth false
+az servicebus queue authorization-rule create -g $rg --namespace-name $sb --queue-name $queue `
+  -n sendOnly --rights Send
+```
+
+### Alternativa nel portale
 
 ### 6.1 Namespace
 
@@ -298,58 +367,39 @@ Ripeti l'assegnazione con **Azure Service Bus Data Sender** sulla stessa coda: l
 4. **Destination details** > **Send to Log Analytics workspace** > workspace Sentinel.
 5. **Save**.
 
-
-### Alternativa con Azure CLI
-
-```powershell
-# Webhook predefinito: SAS disabilitata. Usa --disable-local-auth false solo per i service hook Service Bus con SAS.
-az servicebus namespace create -g $rg -n $sb -l $location --sku Standard `
-  --min-tls 1.2 --disable-local-auth true --public-network-access Enabled
-
-az servicebus queue create -g $rg --namespace-name $sb -n $queue `
-  --max-delivery-count 10 --default-message-time-to-live P14D --lock-duration PT5M `
-  --enable-dead-lettering-on-message-expiration true `
-  --enable-duplicate-detection true --duplicate-detection-history-time-window PT10M
-
-# Solo per i service hook Azure Service Bus con SAS
-az servicebus queue authorization-rule create -g $rg --namespace-name $sb --queue-name $queue `
-  -n sendOnly --rights Send
-
-$queueId = az servicebus queue show -g $rg --namespace-name $sb -n $queue --query id -o tsv
-az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
-  --role 'Azure Service Bus Data Receiver' --scope $queueId --output none
-az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
-  --role 'Azure Service Bus Data Sender' --scope $queueId --output none
-
-$sbId = az servicebus namespace show -g $rg -n $sb --query id -o tsv
-az monitor diagnostic-settings create -n servicebus-to-sentinel --resource $sbId --workspace $wsId `
-  --logs '[{"categoryGroup":"allLogs","enabled":true}]' `
-  --metrics '[{"category":"AllMetrics","enabled":true}]'
-```
-
 ---
 
 ## 7. Key Vault
 
-Usato facoltativamente per conservare la stringa di connessione SAS dei service hook.
-
-1. Portale > **Key vaults** > **+ Create**.
-2. **Basics**: gruppo di risorse e area applicativi; **Pricing tier**: Standard; **Days to retain deleted vaults**: `7`; **Purge protection**: disabilitata per la distribuzione pubblica (abilitata per quella privata; non può essere disabilitata in seguito).
-3. **Access configuration** > **Permission model**: **Azure role-based access control**.
-4. **Networking**: accesso pubblico da tutte le reti (distribuzione pubblica).
-5. **Review + create** > **Create**.
-6. Per salvare segreti, assegna al tuo utente **Key Vault Secrets Officer** sul vault (**Access control (IAM)**).
-
-Per salvare la stringa SAS: Key Vault > **Objects** > **Secrets** > **+ Generate/Import** > nome `ghas-service-hook-send` > valore: stringa di connessione senza `EntityPath` > **Create**. Non condividere né incollare questo valore in file o ticket.
-
-
-### Alternativa con Azure CLI
+### Azure CLI
 
 ```powershell
 az keyvault create -g $rg -n $kv -l $location --sku standard --enable-rbac-authorization true `
-  --retention-days 7 --public-network-access Enabled --default-action Allow --bypass None
+  --retention-days 7 --public-network-access $dataNetworkAccess --default-action $dataNetworkDefault --bypass None
 $kvId = az keyvault show -n $kv --query id -o tsv
+$actualVaultAccess = az keyvault show -n $kv --query properties.publicNetworkAccess -o tsv
+if ($actualVaultAccess -ne $dataNetworkAccess) { throw "Key Vault network access is $actualVaultAccess, expected $dataNetworkAccess. Check Azure Policy and choose a compatible network mode." }
+```
 
+Prima del passaggio 9 configura la rete dati dedicata se hai scelto `Private`:
+
+```powershell
+$functionNetworkArgs = @()
+if ($networkMode -eq 'Private') {
+  $providerState = az provider show --namespace Microsoft.App --query registrationState -o tsv
+  if ($providerState -ne 'Registered') { throw 'Register Microsoft.App in the application subscription before deploying the private network.' }
+  $network = az deployment group create -g $rg --template-file infra\private-data-network.bicep `
+    --parameters location=$location storageResourceId=$stId keyVaultResourceId=$kvId --query properties.outputs -o json | ConvertFrom-Json
+  if (-not $network.virtualNetworkId.value -or -not $network.integrationSubnetId.value) { throw 'Private network deployment did not return the required IDs.' }
+  $functionNetworkArgs = @('--vnet', $network.virtualNetworkId.value, '--subnet', $network.integrationSubnetId.value)
+}
+```
+
+Il template riusa i moduli Bicep di rete del progetto. Attendi che gli endpoint siano approvati e DNS propagato prima della pubblicazione; controlla la connettività effettiva se la distribuzione fallisce. Non usare questa rete dedicata insieme ai parametri hub & spoke del passaggio 15.
+
+Solo se l'utente interattivo deve salvare segreti, assegna il ruolo dati seguente. Per identità non interattive assegna il ruolo all'identità effettiva:
+
+```powershell
 $me = az ad signed-in-user show --query id -o tsv
 az role assignment create --assignee-object-id $me --assignee-principal-type User `
   --role 'Key Vault Secrets Officer' --scope $kvId --output none
@@ -364,11 +414,79 @@ az keyvault secret set --vault-name $kv -n ghas-service-hook-send --value $sas -
 Remove-Variable sas
 ```
 
+### Alternativa nel portale
+
+Usato facoltativamente per conservare la stringa di connessione SAS dei service hook.
+
+1. Portale > **Key vaults** > **+ Create**.
+2. **Basics**: gruppo di risorse e area applicativi; **Pricing tier**: Standard; **Days to retain deleted vaults**: `7`; **Purge protection**: disabilitata per la distribuzione pubblica (abilitata per quella privata; non può essere disabilitata in seguito).
+3. **Access configuration** > **Permission model**: **Azure role-based access control**.
+4. **Networking**: accesso pubblico da tutte le reti (distribuzione pubblica).
+5. **Review + create** > **Create**.
+6. Per salvare segreti, assegna al tuo utente **Key Vault Secrets Officer** sul vault (**Access control (IAM)**).
+
+Per salvare la stringa SAS: Key Vault > **Objects** > **Secrets** > **+ Generate/Import** > nome `ghas-service-hook-send` > valore: stringa di connessione senza `EntityPath` > **Create**. Non condividere né incollare questo valore in file o ticket.
+
 ---
 
 ## 8. Workspace Sentinel: DCE, tabella personalizzata e DCR
 
-Queste risorse vanno create nel **gruppo di risorse e nell'area del workspace**. Il wizard del portale per le tabelle personalizzate richiede una DCE.
+### Azure CLI
+
+A differenza del portale, la CLI non richiede una DCE nella distribuzione pubblica: la DCR viene creata con `kind: Direct` e usa il proprio endpoint di ingestione, come in `infra/workspace.bicep`. DCR e altre risorse Sentinel usano `az rest` con le stesse versioni API del Bicep, quindi non servono estensioni aggiuntive.
+
+```powershell
+$columns = [ordered]@{
+  TimeGenerated = 'datetime'; EventId = 'string'; EventType = 'string'; EventAction = 'string'
+  OrganizationUrl = 'string'; ProjectId = 'string'; ProjectName = 'string'; RepositoryName = 'string'
+  RepositoryUrl = 'string'; GitRef = 'string'; AlertId = 'long'; AlertType = 'string'
+  Severity = 'string'; Title = 'string'; State = 'string'; ToolName = 'string'
+  RuleId = 'string'; RuleName = 'string'; RuleHelp = 'string'
+  IntroducedDate = 'datetime'; FirstSeenDate = 'datetime'; LastSeenDate = 'datetime'; FixedDate = 'datetime'
+  DismissalType = 'string'; DismissalMessage = 'string'; StateChangedBy = 'string'; AlertUrl = 'string'
+  PhysicalLocations = 'dynamic'; LogicalLocations = 'dynamic'; Tools = 'dynamic'; RawEvent = 'dynamic'
+}
+
+# Custom table GHASAlerts_CL
+$tableColumns = $columns.GetEnumerator() | ForEach-Object {
+  '{0}={1}' -f $_.Key, ($_.Value -eq 'datetime' ? 'dateTime' : $_.Value)
+}
+az monitor log-analytics workspace table create --subscription $wsSub -g $wsRg --workspace-name $wsName `
+  -n GHASAlerts_CL --columns @tableColumns --output none
+
+# Direct DCR without a DCE
+$dcrId = "/subscriptions/$wsSub/resourceGroups/$wsRg/providers/Microsoft.Insights/dataCollectionRules/$dcrName"
+$dcrUrl = "https://management.azure.com${dcrId}?api-version=2023-03-11"
+$streamColumns = @($columns.GetEnumerator() | ForEach-Object { @{ name = $_.Key; type = $_.Value } })
+$dcrFile = [IO.Path]::GetTempFileName()
+@{
+  location   = $wsLocation
+  kind       = 'Direct'
+  properties = @{
+    streamDeclarations = @{ $stream = @{ columns = $streamColumns } }
+    destinations       = @{ logAnalytics = @(@{ name = 'sentinelWorkspace'; workspaceResourceId = $wsId }) }
+    dataFlows          = @(@{
+      streams = @($stream); destinations = @('sentinelWorkspace')
+      outputStream = $stream; transformKql = 'source'
+    })
+  }
+} | ConvertTo-Json -Depth 10 | Set-Content -Path $dcrFile -Encoding utf8
+try {
+  az rest --method put --url $dcrUrl --body "@$dcrFile" --output none
+} finally {
+  Remove-Item -LiteralPath $dcrFile -Force
+}
+
+$dcrImmutableId    = az rest --method get --url $dcrUrl --query properties.immutableId -o tsv
+$ingestionEndpoint = az rest --method get --url $dcrUrl --query properties.endpoints.logsIngestion -o tsv
+
+az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
+  --role 'Monitoring Metrics Publisher' --scope $dcrId --output none
+```
+
+### Alternativa nel portale
+
+Queste risorse vanno create nel **gruppo di risorse e nell'area del workspace**. Il percorso CLI pubblico usa l'endpoint diretto della DCR; la procedura alternativa del portale qui sotto usa una DCE. Per la rete privata segui le varianti del passaggio 15 prima di creare la DCR.
 
 ### 8.1 Data Collection Endpoint (DCE)
 
@@ -383,7 +501,7 @@ Queste risorse vanno create nel **gruppo di risorse e nell'area del workspace**.
 2. **Table name**: `GHASAlerts` (il portale aggiunge automaticamente `_CL`).
 3. **Data collection rule**: **Create a new data collection rule**; sottoscrizione e gruppo di risorse del workspace; nome, ad esempio `dcr-ghas-prod`.
 4. **Data collection endpoint**: la DCE del passaggio 8.1. **Next**.
-5. **Browse for files** > seleziona [`sentinel/ghas-table-sample.json`](sentinel/ghas-table-sample.json) dal repository. Il file contiene solo dati fittizi che servono a definire lo schema; non vengono inseriti nella tabella.
+5. **Browse for files** > seleziona [`sentinel/ghas-table-sample.json`](../sentinel/ghas-table-sample.json) dal repository. Il file contiene solo dati fittizi che servono a definire lo schema; non vengono inseriti nella tabella.
 6. Seleziona **Transformation editor**, incolla la trasformazione seguente, **Run** e poi **Apply**:
 
    ```kusto
@@ -434,59 +552,56 @@ DCR > **Access control (IAM)** > **+ Add** > **Add role assignment** > **Monitor
 
 > La propagazione dell'assegnazione può richiedere fino a 30 minuti. Nel frattempo, la Function potrebbe ricevere errori `403`; i messaggi vengono ritentati da Service Bus.
 
-
-### Alternativa con Azure CLI
-
-A differenza del portale, la CLI non richiede una DCE nella distribuzione pubblica: la DCR viene creata con `kind: Direct` e usa il proprio endpoint di ingestione, come in `infra/workspace.bicep`. DCR e altre risorse Sentinel usano `az rest` con le stesse versioni API del Bicep, quindi non servono estensioni aggiuntive.
-
-```powershell
-$columns = [ordered]@{
-  TimeGenerated = 'datetime'; EventId = 'string'; EventType = 'string'; EventAction = 'string'
-  OrganizationUrl = 'string'; ProjectId = 'string'; ProjectName = 'string'; RepositoryName = 'string'
-  RepositoryUrl = 'string'; GitRef = 'string'; AlertId = 'long'; AlertType = 'string'
-  Severity = 'string'; Title = 'string'; State = 'string'; ToolName = 'string'
-  RuleId = 'string'; RuleName = 'string'; RuleHelp = 'string'
-  IntroducedDate = 'datetime'; FirstSeenDate = 'datetime'; LastSeenDate = 'datetime'; FixedDate = 'datetime'
-  DismissalType = 'string'; DismissalMessage = 'string'; StateChangedBy = 'string'; AlertUrl = 'string'
-  PhysicalLocations = 'dynamic'; LogicalLocations = 'dynamic'; Tools = 'dynamic'; RawEvent = 'dynamic'
-}
-
-# Tabella GHASAlerts_CL
-$tableColumns = $columns.GetEnumerator() | ForEach-Object {
-  '{0}={1}' -f $_.Key, ($_.Value -eq 'datetime' ? 'dateTime' : $_.Value)
-}
-az monitor log-analytics workspace table create --subscription $wsSub -g $wsRg --workspace-name $wsName `
-  -n GHASAlerts_CL --columns @tableColumns --output none
-
-# DCR (kind Direct, senza DCE)
-$dcrId = "/subscriptions/$wsSub/resourceGroups/$wsRg/providers/Microsoft.Insights/dataCollectionRules/$dcrName"
-$dcrUrl = "https://management.azure.com${dcrId}?api-version=2023-03-11"
-$streamColumns = @($columns.GetEnumerator() | ForEach-Object { @{ name = $_.Key; type = $_.Value } })
-@{
-  location   = $wsLocation
-  kind       = 'Direct'
-  properties = @{
-    streamDeclarations = @{ $stream = @{ columns = $streamColumns } }
-    destinations       = @{ logAnalytics = @(@{ name = 'sentinelWorkspace'; workspaceResourceId = $wsId }) }
-    dataFlows          = @(@{
-      streams = @($stream); destinations = @('sentinelWorkspace')
-      outputStream = $stream; transformKql = 'source'
-    })
-  }
-} | ConvertTo-Json -Depth 10 | Set-Content dcr.json
-az rest --method put --url $dcrUrl --body '@dcr.json' --output none
-Remove-Item dcr.json
-
-$dcrImmutableId    = az rest --method get --url $dcrUrl --query properties.immutableId -o tsv
-$ingestionEndpoint = az rest --method get --url $dcrUrl --query properties.endpoints.logsIngestion -o tsv
-
-az role assignment create --assignee-object-id $idPrincipalId --assignee-principal-type ServicePrincipal `
-  --role 'Monitoring Metrics Publisher' --scope $dcrId --output none
-```
-
 ---
 
 ## 9. Function App Flex Consumption
+
+### Azure CLI
+
+Il piano Flex Consumption viene creato automaticamente da `--flexconsumption-location`. Attendi la propagazione dei ruoli storage prima di creare la Function. Verifica che la regione supporti `dotnet-isolated` versione `10.0` con `az functionapp list-flexconsumption-runtimes --location $location --runtime dotnet-isolated`.
+
+```powershell
+az functionapp create -g $rg -n $func --flexconsumption-location $location `
+  --runtime dotnet-isolated --runtime-version 10.0 --instance-memory 2048 --maximum-instance-count 40 `
+  --storage-account $st --app-insights $appi --assign-identity $idId --https-only true `
+  --deployment-storage-name $st --deployment-storage-container-name function-packages `
+  --deployment-storage-auth-type UserAssignedIdentity --deployment-storage-auth-value $idId @functionNetworkArgs
+
+az functionapp config appsettings set -g $rg -n $func --output none --settings `
+  "AzureWebJobsStorage__accountName=$st" `
+  'AzureWebJobsStorage__credential=managedidentity' `
+  "AzureWebJobsStorage__clientId=$idClientId" `
+  'AzureCredentialMode=ManagedIdentity' `
+  "ManagedIdentityClientId=$idClientId" `
+  "QueueName=$queue" `
+  "ServiceBusConnection__fullyQualifiedNamespace=$sb.servicebus.windows.net" `
+  'ServiceBusConnection__credential=managedidentity' `
+  "ServiceBusConnection__clientId=$idClientId" `
+  "LogsIngestion__Endpoint=$ingestionEndpoint" `
+  "LogsIngestion__DcrImmutableId=$dcrImmutableId" `
+  "LogsIngestion__StreamName=$stream" `
+  'Privacy__IncludeLocations=false' `
+  'Privacy__IncludeRawEvent=false'
+
+$settings = az functionapp config appsettings list -g $rg -n $func -o json | ConvertFrom-Json
+$keySettings = @($settings | Where-Object name -in @('AzureWebJobsStorage', 'DEPLOYMENT_STORAGE_CONNECTION_STRING') | ForEach-Object name)
+if ($keySettings.Count) {
+  az functionapp config appsettings delete -g $rg -n $func --setting-names @keySettings --output none
+}
+
+az functionapp config set -g $rg -n $func --min-tls-version 1.2 --output none
+
+```
+
+`APPLICATIONINSIGHTS_CONNECTION_STRING` viene impostata da `--app-insights`. Per modificare la scalabilità in seguito: `az functionapp scale config set -g $rg -n $func --maximum-instance-count 40 --instance-memory 2048`.
+
+Pubblica il codice (§10), verifica avvio e ruoli e controlla che l'accesso con chiave sia ancora disabilitato:
+
+```powershell
+if ((az storage account show -g $rg -n $st --query allowSharedKeyAccess -o tsv) -ne 'false') { throw 'Storage shared-key access must remain disabled.' }
+```
+
+### Alternativa nel portale
 
 ### 9.1 Creazione
 
@@ -556,7 +671,7 @@ Rimuovi quindi, se presenti, le impostazioni basate su chiave:
 
 ### 9.6 Disabilitazione dell'accesso con chiave allo storage
 
-Dopo aver salvato le impostazioni e verificato che la Function App si riavvii senza errori:
+Dopo aver pubblicato il codice (§10), salvato le impostazioni e verificato che la Function App si avvii senza errori:
 
 1. Storage account > **Settings** > **Configuration**.
 2. **Allow storage account key access**: **Disabled** > **Save**.
@@ -565,80 +680,28 @@ Dopo aver salvato le impostazioni e verificato che la Function App si riavvii se
 
 Function App > **Settings** > **Configuration** > **General settings**: **HTTPS Only** attivato e **Minimum Inbound TLS Version** `1.2` > **Save**.
 
-
-### Alternativa con Azure CLI
-
-Il piano Flex Consumption viene creato automaticamente da `--flexconsumption-location`.
-
-```powershell
-az functionapp create -g $rg -n $func --flexconsumption-location $location `
-  --runtime dotnet-isolated --runtime-version 10 --instance-memory 2048 --maximum-instance-count 40 `
-  --storage-account $st --app-insights $appi --assign-identity $idId --https-only true `
-  --deployment-storage-name $st --deployment-storage-container-name function-packages `
-  --deployment-storage-auth-type UserAssignedIdentity --deployment-storage-auth-value $idId
-
-az functionapp config appsettings set -g $rg -n $func --output none --settings `
-  "AzureWebJobsStorage__accountName=$st" `
-  'AzureWebJobsStorage__credential=managedidentity' `
-  "AzureWebJobsStorage__clientId=$idClientId" `
-  'AzureCredentialMode=ManagedIdentity' `
-  "ManagedIdentityClientId=$idClientId" `
-  "QueueName=$queue" `
-  "ServiceBusConnection__fullyQualifiedNamespace=$sb.servicebus.windows.net" `
-  'ServiceBusConnection__credential=managedidentity' `
-  "ServiceBusConnection__clientId=$idClientId" `
-  "LogsIngestion__Endpoint=$ingestionEndpoint" `
-  "LogsIngestion__DcrImmutableId=$dcrImmutableId" `
-  "LogsIngestion__StreamName=$stream" `
-  'Privacy__IncludeLocations=false' `
-  'Privacy__IncludeRawEvent=false'
-
-# Rimuove le impostazioni basate su chiave (gli errori per impostazioni assenti sono innocui)
-az functionapp config appsettings delete -g $rg -n $func `
-  --setting-names AzureWebJobsStorage DEPLOYMENT_STORAGE_CONNECTION_STRING --output none
-
-az functionapp config set -g $rg -n $func --min-tls-version 1.2 --output none
-
-# 9.6: dopo aver verificato che l'host si avvii senza errori
-az storage account update -g $rg -n $st --allow-shared-key-access false --output none
-```
-
-`APPLICATIONINSIGHTS_CONNECTION_STRING` viene impostata da `--app-insights`. Per modificare la scalabilità in seguito: `az functionapp scale config set -g $rg -n $func --maximum-instance-count 40 --instance-memory 2048`.
-
 ---
 
 ## 10. Pubblicazione del codice della Function
 
 Il progetto è `src/Ghas.Sentinel.Function`. Il codice C# compilato non può essere modificato o pubblicato dall'editor del portale.
 
-### Opzione A: Visual Studio Code
+### Azure CLI (zip deploy)
 
-1. Apri la cartella del repository in VS Code e accedi ad Azure dall'estensione **Azure Resources**.
-2. Visualizza **Command Palette** > **Azure Functions: Deploy to Function App...**.
-3. Seleziona il progetto `src/Ghas.Sentinel.Function`, la sottoscrizione e la Function App del passaggio 9.
-4. Conferma la distribuzione e attendi il messaggio di completamento.
-
-### Opzione B: Visual Studio
-
-1. Fai clic destro sul progetto `Ghas.Sentinel.Function` > **Publish**.
-2. **Azure** > **Azure Function App (Linux)** > seleziona la Function App esistente.
-3. **Finish** > **Publish**.
-
-### Opzione C: Azure CLI (zip deploy)
 
 Richiede .NET SDK 10 e Azure CLI aggiornata. L'utente deve avere almeno **Website Contributor** sulla Function App.
 
 ```powershell
-az login
-az account set --subscription <subscription-id>
-
-dotnet publish src\Ghas.Sentinel.Function\Ghas_Sentinel_Function.csproj -c Release -o .\publish
-Compress-Archive -Path .\publish\* -DestinationPath .\function.zip -Force
-
-az functionapp deployment source config-zip `
-  --resource-group <rg> `
-  --name <function-app> `
-  --src .\function.zip
+$packageDir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().Guid)
+$packageZip = "$packageDir.zip"
+try {
+  dotnet publish src\Ghas.Sentinel.Function\Ghas_Sentinel_Function.csproj -c Release -o $packageDir
+  Compress-Archive -Path "$packageDir\*" -DestinationPath $packageZip
+  az functionapp deployment source config-zip -g $rg -n $func --src $packageZip
+} finally {
+  if (Test-Path -LiteralPath $packageZip) { Remove-Item -LiteralPath $packageZip -Force }
+  if (Test-Path -LiteralPath $packageDir) { Remove-Item -LiteralPath $packageDir -Recurse -Force }
+}
 ```
 
 Note:
@@ -648,40 +711,44 @@ Note:
 - In alternativa, con Azure Functions Core Tools: `func azure functionapp publish <function-app>` eseguito da `src\Ghas.Sentinel.Function`.
 - La configurazione webhook richiede accesso HTTPS pubblico alla Function; non disabilitare `publicNetworkAccess` (§15). Se l'organizzazione richiede ingresso completamente privato, il webhook necessita di un relay esterno, non incluso in questo progetto.
 
-### Verifica
+### Alternativa con gli strumenti grafici
 
-Function App > **Overview** > scheda **Functions**: devono essere presenti `ReceiveGhasAlert` (HTTP) e `ProcessGhasAlert` (Service Bus). In **Monitoring** > **Log stream** non devono comparire errori di avvio o autorizzazione. Crea una chiave dedicata per `ReceiveGhasAlert` e non usare chiavi host/master.
+### Alternativa: Visual Studio Code
 
+1. Apri la cartella del repository in VS Code e accedi ad Azure dall'estensione **Azure Resources**.
+2. Visualizza **Command Palette** > **Azure Functions: Deploy to Function App...**.
+3. Seleziona il progetto `src/Ghas.Sentinel.Function`, la sottoscrizione e la Function App del passaggio 9.
+4. Conferma la distribuzione e attendi il messaggio di completamento.
 
-### Alternativa con Azure CLI
+### Alternativa: Visual Studio
 
-Per la pubblicazione usa l'[opzione C](#opzione-c-azure-cli-zip-deploy). Per verificare la funzione:
+1. Fai clic destro sul progetto `Ghas.Sentinel.Function` > **Publish**.
+2. **Azure** > **Azure Function App (Linux)** > seleziona la Function App esistente.
+3. **Finish** > **Publish**.
+
+### Verifica con Azure CLI
+
+Per verificare le funzioni:
 
 ```powershell
 az functionapp function list -g $rg -n $func --query '[].name' -o tsv
 ```
 
+### Verifica nel portale
+
+Function App > **Overview** > scheda **Functions**: devono essere presenti `ReceiveGhasAlert` (HTTP) e `ProcessGhasAlert` (Service Bus). In **Monitoring** > **Log stream** non devono comparire errori di avvio o autorizzazione. Crea una chiave dedicata per `ReceiveGhasAlert` e non usare chiavi host/master.
+
 ---
 
 ## 11. Workbook Sentinel
 
-1. Apri Microsoft Sentinel (portale Azure oppure portale Microsoft Defender) > workspace Sentinel > **Threat management** > **Workbooks** > **+ Add workbook**.
-2. Seleziona **Edit** > icona **Advanced Editor** (`</>`) > **Gallery Template**.
-3. Sostituisci tutto il contenuto con quello di [`sentinel/ghas-workbook.json`](sentinel/ghas-workbook.json) > **Apply**.
-4. **Done editing** > **Save** (icona disco):
-   - **Title**: `GitHub Advanced Security alerts`;
-   - sottoscrizione e gruppo di risorse del workspace;
-   - **Location**: area del workspace.
-5. **Apply**.
-
-
-### Alternativa con Azure CLI
+### Azure CLI
 
 Riusa lo stesso GUID per aggiornare il workbook senza crearne un duplicato.
 
 ```powershell
-$workbookName = [guid]::NewGuid().Guid
 $workbookUrl = "https://management.azure.com/subscriptions/$wsSub/resourceGroups/$wsRg/providers/Microsoft.Insights/workbooks/${workbookName}?api-version=2022-04-01"
+$workbookFile = [IO.Path]::GetTempFileName()
 @{
   location   = $wsLocation
   kind       = 'shared'
@@ -693,46 +760,36 @@ $workbookUrl = "https://management.azure.com/subscriptions/$wsSub/resourceGroups
     sourceId       = $wsId
     version        = '1.0'
   }
-} | ConvertTo-Json -Depth 5 | Set-Content workbook.json
-az rest --method put --url $workbookUrl --body '@workbook.json' --output none
-Remove-Item workbook.json
+} | ConvertTo-Json -Depth 5 | Set-Content -Path $workbookFile -Encoding utf8
+try {
+  az rest --method put --url $workbookUrl --body "@$workbookFile" --output none
+} finally {
+  Remove-Item -LiteralPath $workbookFile -Force
+}
 ```
+
+### Alternativa nel portale
+
+1. Apri Microsoft Sentinel (portale Azure oppure portale Microsoft Defender) > workspace Sentinel > **Workbooks** > **+ New** / **+ Add workbook**.
+2. Seleziona **Edit** > icona **Advanced Editor** (`</>`) > **Gallery Template**.
+3. Sostituisci tutto il contenuto con quello di [`sentinel/ghas-workbook.json`](../sentinel/ghas-workbook.json) > **Apply**.
+4. **Done editing** > **Save** (icona disco):
+   - **Title**: `GitHub Advanced Security alerts`; **Save to**: **Shared reports**;
+   - sottoscrizione e gruppo di risorse del workspace;
+   - **Location**: area del workspace.
+5. **Apply**.
 
 ---
 
 ## 12. Regola di analisi Sentinel (facoltativa)
 
-Crea un incidente quando viene creato o importato un alert di tipo *secret* ancora attivo.
-
-1. Microsoft Sentinel > **Configuration** > **Analytics** > **+ Create** > **Scheduled query rule**.
-2. **General**:
-
-   | Impostazione | Valore |
-   | --- | --- |
-   | Name | `GHAS active secret alert` |
-   | Description | `Creates a Sentinel incident when GHAS reports a newly created or backfilled active secret alert.` |
-   | Tactics and techniques | **Credential Access** > **T1552** |
-   | Severity | High |
-   | Status | Enabled |
-
-3. **Set rule logic**:
-   - **Rule query**: incolla il contenuto di [`sentinel/analytics-rule.kql`](sentinel/analytics-rule.kql);
-   - **Run query every**: `1` ora; **Lookup data from the last**: `1` ora;
-   - **Generate alert when number of query results**: **Is greater than** `0`;
-   - **Event grouping**: **Trigger an alert for each event**;
-   - **Suppression**: Off.
-4. **Incident settings**: **Create incidents from alerts triggered by this analytics rule**: Enabled; **Alert grouping**: Disabled.
-5. **Automated response**: nessuna, salvo requisiti specifici.
-6. **Review + create** > **Save**.
-
-
-### Alternativa con Azure CLI
+### Azure CLI
 
 Riusa lo stesso GUID per aggiornare la regola senza crearne un duplicato.
 
 ```powershell
-$ruleName = [guid]::NewGuid().Guid
 $ruleUrl = "https://management.azure.com${wsId}/providers/Microsoft.SecurityInsights/alertRules/${ruleName}?api-version=2023-02-01"
+$ruleFile = [IO.Path]::GetTempFileName()
 @{
   kind       = 'Scheduled'
   properties = @{
@@ -752,10 +809,38 @@ $ruleUrl = "https://management.azure.com${wsId}/providers/Microsoft.SecurityInsi
     incidentConfiguration = @{ createIncident = $true }
     eventGroupingSettings = @{ aggregationKind = 'AlertPerResult' }
   }
-} | ConvertTo-Json -Depth 5 | Set-Content rule.json
-az rest --method put --url $ruleUrl --body '@rule.json' --output none
-Remove-Item rule.json
+} | ConvertTo-Json -Depth 5 | Set-Content -Path $ruleFile -Encoding utf8
+try {
+  az rest --method put --url $ruleUrl --body "@$ruleFile" --output none
+} finally {
+  Remove-Item -LiteralPath $ruleFile -Force
+}
 ```
+
+### Alternativa nel portale
+
+Crea un incidente quando viene creato o importato un alert di tipo *secret* ancora attivo.
+
+1. Microsoft Sentinel > **Configuration** > **Analytics** > **+ Create** > **Scheduled query rule**.
+2. **General**:
+
+   | Impostazione | Valore |
+   | --- | --- |
+   | Name | `GHAS active secret alert` |
+   | Description | `Creates a Sentinel incident when GHAS reports a newly created or backfilled active secret alert.` |
+   | Tactics and techniques | **Credential Access** > **T1552** |
+   | Severity | High |
+   | Status | Enabled |
+
+3. **Set rule logic**:
+   - **Rule query**: incolla il contenuto di [`sentinel/analytics-rule.kql`](../sentinel/analytics-rule.kql);
+   - **Run query every**: `1` ora; **Lookup data from the last**: `1` ora;
+   - **Generate alert when number of query results**: **Is greater than** `0`;
+   - **Event grouping**: **Trigger an alert for each event**;
+   - **Suppression**: Off.
+4. **Incident settings**: **Create incidents from alerts triggered by this analytics rule**: Enabled; **Alert grouping**: Disabled.
+5. **Automated response**: nessuna, salvo requisiti specifici.
+6. **Review + create** > **Save**.
 
 ---
 
@@ -776,6 +861,58 @@ Per le notifiche compatte senza `repositoryUrl` e `gitRef`, la Function ricostru
 La Function elabora fino a 100 messaggi Service Bus per invocazione; ogni messaggio può contenere un evento o un array JSON non vuoto di eventi. Un messaggio non valido viene ritentato senza bloccare gli altri; se un elemento dell'array non è valido, nessun elemento di quel messaggio viene inviato. Se l'invio di una parte dell'array fallisce, l'intero messaggio viene ritentato e gli elementi già ricevuti possono essere duplicati. I lock dei batch non vengono rinnovati automaticamente: l'elaborazione deve terminare entro la durata del lock della coda.
 
 Microsoft annuncia anche un evento per l'aggiornamento della validità dei secret, ma il suo ID e il payload del service hook non sono stati verificati. Non è ancora configurato dallo script né supportato come aggiornamento di validità.
+
+### Azure CLI e script
+
+
+Lo script `scripts/New-GhasServiceHooks.ps1` supporta `Webhook` (predefinito se `-AuthenticationMode` è omesso), `Sas` e `ServiceConnection`. Controlla tutti e tre gli eventi prima di creare sottoscrizioni e si ferma se trova percorsi duplicati/concorrenti, credenziali o impostazioni differenti. Il comando seguente crea la chiave dedicata `azure-devops` solo se non esiste, altrimenti la riusa senza ruotarla. Richiede un PAT con permessi di gestione dei service hook; eseguilo in un terminale privato, non nel notebook.
+
+```powershell
+try {
+  $keys = az functionapp function keys list -g $rg -n $func --function-name ReceiveGhasAlert -o json | ConvertFrom-Json -AsHashtable
+  if (-not $keys.ContainsKey('azure-devops')) {
+    az functionapp function keys set -g $rg -n $func --function-name ReceiveGhasAlert `
+      --key-name azure-devops --output none
+    $keys = az functionapp function keys list -g $rg -n $func --function-name ReceiveGhasAlert -o json | ConvertFrom-Json -AsHashtable
+  }
+  if ([string]::IsNullOrWhiteSpace($keys['azure-devops'])) { throw 'Function key is missing.' }
+  $env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
+  $env:GHAS_WEBHOOK_FUNCTION_KEY = $keys['azure-devops']
+  .\scripts\New-GhasServiceHooks.ps1 -OrganizationUrl 'https://dev.azure.com/<organization>' `
+    -ProjectId '<project-id>' `
+    -WebhookUrl "https://$func.azurewebsites.net/api/ghas/events"
+} finally {
+  Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_WEBHOOK_FUNCTION_KEY -ErrorAction SilentlyContinue
+  Remove-Variable keys -ErrorAction SilentlyContinue
+}
+```
+
+Il parametro `WebhookUrl` non deve contenere query string: lo script aggiunge `?code=...` usando la chiave d'ambiente e non la stampa. Tratta l'URL salvato nella sottoscrizione come un segreto e limita l'accesso amministrativo.
+
+Per usare invece i service hook Azure Service Bus (infrastruttura con `serviceHookDeliveryMode=ServiceBus`):
+
+```powershell
+try {
+  $env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
+  # Direct SAS mode (optionally stores the connection string in Key Vault)
+  .\scripts\New-GhasServiceHooks.ps1 -OrganizationUrl 'https://dev.azure.com/<organizzazione>' `
+    -ProjectId '<id-progetto>' -NamespaceName $sb -QueueName $queue `
+    -ResourceGroup $rg -AuthenticationMode Sas -KeyVaultName $kv
+} finally {
+  Remove-Item Env:AZDO_ACCESS_TOKEN -ErrorAction SilentlyContinue
+}
+```
+
+Per la modalità diretta con service connection (§13.2), crea la service connection dalla UI di Azure DevOps, assegna il ruolo al suo service principal e avvia lo script con `-AuthenticationMode ServiceConnection -ServiceConnectionId '<id-service-connection>'`:
+
+```powershell
+az role assignment create --assignee '<app-id-service-principal>' `
+  --role 'Azure Service Bus Data Sender' --scope $queueId --output none
+```
+
+Ripeti lo script per ogni progetto Azure DevOps.
+
+### Alternativa nel portale
 
 ### 13.1 Webhook HTTP (predefinito)
 
@@ -818,45 +955,6 @@ Per ciascuno dei tre eventi:
 
 > Non creare sottoscrizioni duplicate per lo stesso evento e la stessa coda, altrimenti in Sentinel arriveranno eventi duplicati.
 
-
-### Alternativa con Azure CLI
-
-Lo script `scripts/New-GhasServiceHooks.ps1` supporta `Webhook` (predefinito se `-AuthenticationMode` è omesso), `Sas` e `ServiceConnection`. Controlla tutti e tre gli eventi prima di creare sottoscrizioni e si ferma se trova percorsi duplicati/concorrenti, credenziali o impostazioni differenti. Richiede un PAT con permessi di gestione dei service hook nella variabile `AZDO_ACCESS_TOKEN`.
-
-```powershell
-$env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
-$env:GHAS_WEBHOOK_FUNCTION_KEY = Read-Host 'Chiave ReceiveGhasAlert' -MaskInput
-
-.\scripts\New-GhasServiceHooks.ps1 -OrganizationUrl 'https://dev.azure.com/<organizzazione>' `
-  -ProjectId '<id-progetto>' `
-  -WebhookUrl "https://$func.azurewebsites.net/api/ghas/events"
-
-Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_WEBHOOK_FUNCTION_KEY
-```
-
-Il parametro `WebhookUrl` non deve contenere query string: lo script aggiunge `?code=...` usando la chiave d'ambiente e non la stampa. Tratta l'URL salvato nella sottoscrizione come un segreto e limita l'accesso amministrativo.
-
-Per usare invece i service hook Azure Service Bus (infrastruttura con `serviceHookDeliveryMode=ServiceBus`):
-
-```powershell
-$env:AZDO_ACCESS_TOKEN = Read-Host 'PAT Azure DevOps' -MaskInput
-# Modalità diretta SAS (facoltativamente salva la stringa nel Key Vault)
-.\scripts\New-GhasServiceHooks.ps1 -OrganizationUrl 'https://dev.azure.com/<organizzazione>' `
-  -ProjectId '<id-progetto>' -NamespaceName $sb -QueueName $queue `
-  -ResourceGroup $rg -AuthenticationMode Sas -KeyVaultName $kv
-
-Remove-Item Env:AZDO_ACCESS_TOKEN
-```
-
-Per la modalità diretta con service connection (§13.2), crea la service connection dalla UI di Azure DevOps, assegna il ruolo al suo service principal e avvia lo script con `-AuthenticationMode ServiceConnection -ServiceConnectionId '<id-service-connection>'`:
-
-```powershell
-az role assignment create --assignee '<app-id-service-principal>' `
-  --role 'Azure Service Bus Data Sender' --scope $queueId --output none
-```
-
-Ripeti lo script per ogni progetto Azure DevOps.
-
 ### 13.4 Audit periodico dei service hook (sola lettura)
 
 Il repository include `pipelines/audit-ghas-sentinel.yml` e `scripts/Test-GhasServiceHooks.ps1` per verificare la copertura di tutti i progetti visibili nell'organizzazione:
@@ -882,6 +980,20 @@ I progetti già conformi vengono saltati. Le sottoscrizioni in conflitto (route,
 ---
 
 ## 14. Verifica end-to-end
+
+### Azure CLI
+
+```powershell
+# Active and dead-letter messages
+az servicebus queue show -g $rg --namespace-name $sb -n $queue --query countDetails
+
+# Sentinel data (requires the log-analytics extension)
+$wsCustomerId = az monitor log-analytics workspace show --subscription $wsSub -g $wsRg -n $wsName --query customerId -o tsv
+az monitor log-analytics query -w $wsCustomerId -o table --analytics-query `
+  'GHASAlerts_CL | where TimeGenerated > ago(1h) | summarize arg_max(TimeGenerated, *) by EventId | project TimeGenerated, EventAction, AlertType, Severity, State, RepositoryName, Title'
+```
+
+### Alternativa nel portale
 
 1. Genera o modifica un alert Advanced Security di prova (ad esempio, cambia lo stato di un alert esistente non critico).
 2. Azure DevOps > **Service hooks** > colonna **State**/**History** della sottoscrizione: l'ultima consegna deve risultare **Succeeded**.
@@ -909,7 +1021,7 @@ I progetti già conformi vengono saltati. Le sottoscrizioni in conflitto (route,
 | Hook Azure Service Bus in errore `401`/`403` | Infrastruttura con `serviceHookDeliveryMode=ServiceBus`, stringa SAS senza `EntityPath`, diritto **Send**, oppure ruolo **Data Sender** della service connection |
 | Messaggi fermi in coda | Funzione pubblicata, impostazioni `ServiceBusConnection__*`, ruolo **Data Receiver** dell'identità |
 | Errori `403` dalla Logs Ingestion API | Ruolo **Monitoring Metrics Publisher** sulla DCR e tempo di propagazione |
-| Errori `404`/stream non trovato | `LogsIngestion__DcrImmutableId`, `LogsIngestion__StreamName` ed endpoint della DCE |
+| Errori `404`/stream non trovato | `LogsIngestion__DcrImmutableId`, `LogsIngestion__StreamName` e endpoint di ingestione della DCR o della DCE scelta |
 | Avvio host fallito | Ruoli sullo storage e impostazioni `AzureWebJobsStorage__*` |
 | Messaggi in dead-letter | Application Insights > **Failures** per il motivo; correggi la causa e reinvia i messaggi |
 
@@ -944,10 +1056,13 @@ $body = @{
 
 $uri = "https://$func.azurewebsites.net/api/ghas/events"
 $key = Read-Host 'Chiave ReceiveGhasAlert' -MaskInput
-Invoke-RestMethod -Method Post -Uri $uri -Body $body -Headers @{
-  'x-functions-key' = $key
-} -ContentType 'application/json' -StatusCodeVariable httpStatus
-Remove-Variable key
+try {
+  Invoke-RestMethod -Method Post -Uri $uri -Body $body -Headers @{
+    'x-functions-key' = $key
+  } -ContentType 'application/json' -StatusCodeVariable httpStatus
+} finally {
+  Remove-Variable key
+}
 $httpStatus # atteso: 202
 ```
 
@@ -955,7 +1070,7 @@ La risposta `202 Accepted` non restituisce contenuto. Conferma l'accodamento, no
 
 - **`MessageId` stabile:** la Function usa l'`id` dell'evento. La coda sopprime duplicati per 10 minuti. Lo script di test genera un ID nuovo a ogni esecuzione; un retry dello stesso evento deve riusare l'ID originale.
 - **Altri eventi:** per simulare un cambio di stato, usa `eventType = 'ms.vss-alerts.alert-state-changed-event'` e `state = 'dismissed'` (o `fixed`) con lo stesso `alertId`.
-- **File `.http`:** in alternativa usa [`tests/http/send-test-alert.http`](tests/http/send-test-alert.http) con REST Client o Visual Studio. Imposta `@webhookBaseUrl` e `@functionKey`, quindi esegui "Alert created", "Alert state changed" o "Alert updated". L'ultimo esempio rimane riservato ai producer diretti Service Bus e supporta un array, che il webhook non accetta. Non salvare chiavi nel file versionato.
+- **File `.http`:** in alternativa usa [`tests/http/send-test-alert.http`](../tests/http/send-test-alert.http) con REST Client o Visual Studio. Imposta `@webhookBaseUrl` e `@functionKey`, quindi esegui "Alert created", "Alert state changed" o "Alert updated". L'ultimo esempio rimane riservato ai producer diretti Service Bus e supporta un array, che il webhook non accetta. Non salvare chiavi nel file versionato.
 
 Dopo alcuni minuti controlla il risultato:
 
@@ -969,66 +1084,15 @@ Se il messaggio finisce in dead-letter, consulta la tabella **Problemi comuni** 
 
 > In modalità hub-spoke (§15) il webhook resta pubblico e autenticato. La Function raggiunge il Service Bus privato tramite integrazione VNet. Il backfill usa l'endpoint HTTPS della Function per impostazione predefinita; solo la modalità compatibile `GHAS_INGESTION_MODE=ServiceBus` e gli invii diretti richiedono connettività alla coda.
 
-Per l'importazione iniziale degli alert attivi già esistenti vedi la sezione **Backfill active alerts** del [README](README.md#backfill-active-alerts): richiede l'esecuzione di un'utilità .NET e non è disponibile solo tramite interfaccia grafica. L'utilità legge le impostazioni da `appsettings.json` (solo valori non segreti), `appsettings.{DOTNET_ENVIRONMENT}.json` opzionale, user secrets .NET, variabili d'ambiente e argomenti `--NOME valore`; le fonti successive prevalgono. Conserva `AZDO_ACCESS_TOKEN` e `GHAS_FUNCTION_KEY` negli user secrets o nelle variabili d'ambiente. L'utilità considera solo i repository abilitati con Code Security o Secret Protection attivi (API di enablement Advanced Security, scope `vso.code` e `vso.advsec`), salta i repository disabilitati, ritenta le risposte 408/429/5xx rispettando `Retry-After` e si interrompe in modo pulito con Ctrl+C. La coda predefinita è `ghas`.
-
-
-### Alternativa con Azure CLI
-
-```powershell
-# Messaggi attivi e dead-letter
-az servicebus queue show -g $rg --namespace-name $sb -n $queue --query countDetails
-
-# Dati in Sentinel (richiede l'estensione log-analytics)
-$wsCustomerId = az monitor log-analytics workspace show --subscription $wsSub -g $wsRg -n $wsName --query customerId -o tsv
-az monitor log-analytics query -w $wsCustomerId -o table --analytics-query `
-  'GHASAlerts_CL | where TimeGenerated > ago(1h) | summarize arg_max(TimeGenerated, *) by EventId | project TimeGenerated, EventAction, AlertType, Severity, State, RepositoryName, Title'
-```
+Per l'importazione iniziale degli alert attivi già esistenti usa il [notebook di backfill](BACKFILL.ipynb) oppure vedi la sezione **Backfill active alerts** del [README](../README.md#backfill-active-alerts): richiede l'esecuzione di un'utilità .NET e non è disponibile solo tramite interfaccia grafica. L'utilità legge le impostazioni da `appsettings.json` (solo valori non segreti), `appsettings.{DOTNET_ENVIRONMENT}.json` opzionale, user secrets .NET, variabili d'ambiente e argomenti `--NOME valore`; le fonti successive prevalgono. Conserva `AZDO_ACCESS_TOKEN` e `GHAS_FUNCTION_KEY` negli user secrets o nelle variabili d'ambiente. L'utilità considera solo i repository abilitati con Code Security o Secret Protection attivi (API di enablement Advanced Security, scope `vso.code` e `vso.advsec`), salta i repository disabilitati, ritenta le risposte 408/429/5xx rispettando `Retry-After` e si interrompe in modo pulito con Ctrl+C. La coda predefinita è `ghas`.
 
 ---
 
 ## 15. Rete privata hub & spoke (facoltativa)
 
-Applica questa sezione solo se l'hub & spoke esiste già (VNet, subnet, zone DNS private, collegamenti DNS e Azure Monitor Private Link Scope). Leggi prima i requisiti nel [README](README.md#optional-private-hub--spoke-integration). Esegui la pubblicazione del codice da un host connesso alla rete privata.
+Applica questa sezione solo se l'hub & spoke esiste già (VNet, subnet, zone DNS private, collegamenti DNS e Azure Monitor Private Link Scope). Leggi prima i requisiti nel [README](../README.md#optional-private-hub--spoke-integration). Esegui la pubblicazione del codice da un host connesso alla rete privata.
 
-### 15.1 Differenze rispetto alla distribuzione pubblica
-
-| Risorsa | Modifica |
-| --- | --- |
-| Service Bus | Tier **Premium**, 1 messaging unit, da scegliere alla creazione (non si può passare da Standard a Premium) |
-| Key Vault | **Purge protection** abilitata |
-| Storage, Service Bus, Key Vault | **Networking** > **Public network access**: Disabled (per Service Bus l'eccezione è necessaria solo per gli hook diretti precedenti) |
-| Function App | Accesso pubblico HTTPS abilitato per il webhook con chiave dedicata; backend raggiunti tramite integrazione VNet |
-| Application Insights | **Network Isolation**: ingestione e query pubbliche disabilitate |
-| DCE | **Network Isolation** > accesso pubblico disabilitato |
-
-### 15.2 Endpoint privati
-
-Per ogni risorsa: **Networking** > **Private endpoint connections** > **+ Private endpoint**, subnet degli endpoint privati, integrazione con la **zona DNS privata esistente**.
-
-| Risorsa | Sub-resource | Zona DNS privata |
-| --- | --- | --- |
-| Storage | `blob` | `privatelink.blob.core.windows.net` |
-| Storage | `queue` | `privatelink.queue.core.windows.net` |
-| Storage | `table` | `privatelink.table.core.windows.net` |
-| Service Bus | `namespace` | `privatelink.servicebus.windows.net` |
-| Key Vault | `vault` | `privatelink.vaultcore.azure.net` |
-| Function App | `sites` | `privatelink.azurewebsites.net` |
-
-### 15.3 Function App
-
-1. **Settings** > **Networking** > **Outbound traffic configuration** > **Virtual network integration** > **Add virtual network integration** > subnet di integrazione delegata a `Microsoft.App/environments` > **Connect**.
-2. **Networking** > **Inbound traffic configuration** > **Public network access**: Enabled. L'endpoint privato `sites` può coesistere, ma Azure DevOps Services usa l'ingresso pubblico autenticato. Questo mantiene anche raggiungibile l'endpoint SCM per la pubblicazione. Questa è una configurazione ibrida, non completamente privata; per una Function completamente privata serve un relay d'ingresso esterno, non incluso.
-
-### 15.4 Azure Monitor Private Link Scope
-
-AMPLS esistente > **Configure** > **Azure Monitor Resources** > **+ Add** > aggiungi la **DCE** e **Application Insights**. Il workspace Sentinel deve essere già collegato all'AMPLS. Non modificare le impostazioni di rete condivise del workspace senza valutare l'impatto sugli altri utilizzatori.
-
-### 15.5 Service hook
-
-I service hook di Azure DevOps Services **non possono raggiungere endpoint esclusivamente privati**. Nel nuovo percorso chiamano la Function pubblica autenticata, che inoltra alla coda privata; lascia `allowPublicServiceBusAccess: false`. Solo per i service hook diretti precedenti abilita anche l'accesso pubblico del namespace Service Bus. Una Function completamente privata richiede un relay d'ingresso esterno, non incluso.
-
-
-### Alternativa con Azure CLI
+### Azure CLI
 
 Applica le varianti seguenti **al posto** dei comandi corrispondenti, rispettando quest'ordine: risorse dati → endpoint privati dei dati → DCE e AMPLS → Function App → endpoint privato `sites`.
 
@@ -1078,10 +1142,14 @@ DCE privata (da creare prima della DCR del passaggio 8) e collegamento all'AMPLS
 ```powershell
 $dceId  = "/subscriptions/$wsSub/resourceGroups/$wsRg/providers/Microsoft.Insights/dataCollectionEndpoints/dce-ghas-prod"
 $dceUrl = "https://management.azure.com${dceId}?api-version=2023-03-11"
-@{ location = $wsLocation; properties = @{ networkAcls = @{ publicNetworkAccess = 'Disabled' } } } |
-  ConvertTo-Json -Depth 5 | Set-Content dce.json
-az rest --method put --url $dceUrl --body '@dce.json' --output none
-Remove-Item dce.json
+$dceFile = [IO.Path]::GetTempFileName()
+try {
+  @{ location = $wsLocation; properties = @{ networkAcls = @{ publicNetworkAccess = 'Disabled' } } } |
+    ConvertTo-Json -Depth 5 | Set-Content -Path $dceFile -Encoding utf8
+  az rest --method put --url $dceUrl --body "@$dceFile" --output none
+} finally {
+  Remove-Item -LiteralPath $dceFile -Force
+}
 
 $amplsParts = $amplsId -split '/'
 $appiId = az monitor app-insights component show -g $rg --app $appi --query id -o tsv
@@ -1105,6 +1173,45 @@ New-GhasPrivateEndpoint 'pe-function' $funcId 'sites'
 az resource update --ids $funcId --set properties.publicNetworkAccess=Enabled --output none
 ```
 
+### Alternativa nel portale
+
+### 15.1 Differenze rispetto alla distribuzione pubblica
+
+| Risorsa | Modifica |
+| --- | --- |
+| Service Bus | Tier **Premium**, 1 messaging unit, da scegliere alla creazione (non si può passare da Standard a Premium) |
+| Key Vault | **Purge protection** abilitata |
+| Storage, Service Bus, Key Vault | **Networking** > **Public network access**: Disabled (per Service Bus l'eccezione è necessaria solo per gli hook diretti precedenti) |
+| Function App | Accesso pubblico HTTPS abilitato per il webhook con chiave dedicata; backend raggiunti tramite integrazione VNet |
+| Application Insights | **Network Isolation**: ingestione e query pubbliche disabilitate |
+| DCE | **Network Isolation** > accesso pubblico disabilitato |
+
+### 15.2 Endpoint privati
+
+Per ogni risorsa: **Networking** > **Private endpoint connections** > **+ Private endpoint**, subnet degli endpoint privati, integrazione con la **zona DNS privata esistente**.
+
+| Risorsa | Sub-resource | Zona DNS privata |
+| --- | --- | --- |
+| Storage | `blob` | `privatelink.blob.core.windows.net` |
+| Storage | `queue` | `privatelink.queue.core.windows.net` |
+| Storage | `table` | `privatelink.table.core.windows.net` |
+| Service Bus | `namespace` | `privatelink.servicebus.windows.net` |
+| Key Vault | `vault` | `privatelink.vaultcore.azure.net` |
+| Function App | `sites` | `privatelink.azurewebsites.net` |
+
+### 15.3 Function App
+
+1. **Settings** > **Networking** > **Outbound traffic configuration** > **Virtual network integration** > **Add virtual network integration** > subnet di integrazione delegata a `Microsoft.App/environments` > **Connect**.
+2. **Networking** > **Inbound traffic configuration** > **Public network access**: Enabled. L'endpoint privato `sites` può coesistere, ma Azure DevOps Services usa l'ingresso pubblico autenticato. Questo mantiene anche raggiungibile l'endpoint SCM per la pubblicazione. Questa è una configurazione ibrida, non completamente privata; per una Function completamente privata serve un relay d'ingresso esterno, non incluso.
+
+### 15.4 Azure Monitor Private Link Scope
+
+AMPLS esistente > **Configure** > **Azure Monitor Resources** > **+ Add** > aggiungi la **DCE** e **Application Insights**. Il workspace Sentinel deve essere già collegato all'AMPLS. Non modificare le impostazioni di rete condivise del workspace senza valutare l'impatto sugli altri utilizzatori.
+
+### 15.5 Service hook
+
+I service hook di Azure DevOps Services **non possono raggiungere endpoint esclusivamente privati**. Nel nuovo percorso chiamano la Function pubblica autenticata, che inoltra alla coda privata; lascia `allowPublicServiceBusAccess: false`. Solo per i service hook diretti precedenti abilita anche l'accesso pubblico del namespace Service Bus. Una Function completamente privata richiede un relay d'ingresso esterno, non incluso.
+
 ---
 
 ## 16. Riepilogo delle assegnazioni di ruolo
@@ -1121,3 +1228,11 @@ az resource update --ids $funcId --set properties.publicNetworkAccess=Enabled --
 | Service principal della service connection (facoltativo) | Azure Service Bus Data Sender | Coda `ghas` |
 | Utente o identità del backfill (solo modalità compatibile `ServiceBus`) | Azure Service Bus Data Sender | Coda `ghas` |
 | Operatore che salva segreti (facoltativo) | Key Vault Secrets Officer | Key Vault |
+
+## Documentazione Microsoft
+
+- [Creazione e gestione di Function App Flex Consumption](https://learn.microsoft.com/azure/azure-functions/flex-consumption-how-to)
+- [Distribuzione di pacchetti per Azure Functions](https://learn.microsoft.com/azure/azure-functions/deployment-zip-push)
+- [Creazione di tabelle personalizzate e DCR](https://learn.microsoft.com/azure/azure-monitor/logs/create-custom-table)
+- [API Logs Ingestion ed endpoint](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview)
+- [Workbook Microsoft Sentinel](https://learn.microsoft.com/azure/sentinel/isv/sentinel-workbook-creation)

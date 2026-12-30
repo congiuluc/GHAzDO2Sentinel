@@ -29,6 +29,8 @@ mode from a network-connected host.
 
 ## Configure and run
 
+For a guided HTTP first load, see the [backfill notebook](../../setup/BACKFILL.ipynb) (Italian).
+
 Settings are read from these sources; later sources override earlier ones:
 
 1. `appsettings.json` (next to the executable; contains only non-secret defaults)
@@ -88,7 +90,7 @@ token.
 | `AZDO_PROJECT_NAME` | No | Value of `AZDO_PROJECT_ID` | Project name written to the event envelope. |
 | `GHAS_INCLUDE_LOCATIONS` | No | `false` | Set to `true` to include physical and logical alert locations. |
 
-Authenticate to Azure before running, for example with `az login`, so
+Authenticate to Azure before running, for example with `az login --tenant <tenant-id>`, so
 `DefaultAzureCredential` can obtain credentials when using Service Bus mode.
 Avoid committing tokens, Function keys, or setting them in scripts checked
 into source control.

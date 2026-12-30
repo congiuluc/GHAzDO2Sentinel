@@ -119,6 +119,12 @@ class PrivateNetworkingTests(unittest.TestCase):
     def resources(self, module):
         return self.deployments(self.modules[module]["properties"]["template"])
 
+    def test_workspace_parameters_reject_empty_values(self):
+        parameters = self.template["parameters"]
+        for name in ["workspaceSubscriptionId", "workspaceResourceGroup", "workspaceName", "workspaceRegion"]:
+            with self.subTest(parameter=name):
+                self.assertGreaterEqual(parameters[name].get("minLength", 0), 1)
+
     def test_public_default_creates_no_network_resources_or_cross_scope_lookup(self):
         self.assertTrue(self.template["parameters"]["privateNetwork"]["nullable"])
         for module in self.network_modules:
