@@ -24,6 +24,81 @@ public sealed class AzureDevOpsReader
         _delayAsync = delayAsync ?? Task.Delay;
     }
 
+    public async IAsyncEnumerable<(string ProjectId, string ProjectName, string RepositoryId)> GetTargetRepositoriesAsync(
+        string? projectId,
+        string? projectName,
+        string? repositoryId,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        if (projectId is null && repositoryId is not null)
+        {
+            throw new InvalidOperationException("AZDO_PROJECT_ID is required when AZDO_REPOSITORY_ID is set.");
+        }
+
+        await foreach (var project in GetProjectsAsync(projectId, projectName, cancellationToken).ConfigureAwait(false))
+        {
+            var repositories = await GetGhasRepositoriesAsync(project.Id, cancellationToken).ConfigureAwait(false);
+            if (repositoryId is not null)
+            {
+                var match = repositories.FirstOrDefault(id => id.Equals(repositoryId, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException(
+                        $"Repository '{repositoryId}' is not an enabled Advanced Security repository in project '{project.Id}'.");
+                yield return (project.Id, project.Name, match);
+                yield break;
+            }
+
+            foreach (var id in repositories)
+            {
+                yield return (project.Id, project.Name, id);
+            }
+        }
+    }
+
+    private async IAsyncEnumerable<(string Id, string Name)> GetProjectsAsync(
+        string? projectId,
+        string? projectName,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        if (projectId is not null)
+        {
+            yield return (projectId, projectName ?? projectId);
+            yield break;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string? continuationToken = null;
+        do
+        {
+            var query = "api-version=7.1";
+            if (!string.IsNullOrWhiteSpace(continuationToken))
+            {
+                query += $"&continuationToken={Uri.EscapeDataString(continuationToken)}";
+            }
+
+            using var page = await GetJsonAsync(
+                $"{_organizationUrl}/_apis/projects?{query}",
+                "listing organization projects",
+                cancellationToken).ConfigureAwait(false);
+            foreach (var project in page.Document.RootElement.GetProperty("value").EnumerateArray())
+            {
+                var id = project.GetProperty("id").GetString();
+                var name = project.GetProperty("name").GetString();
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name))
+                {
+                    throw new InvalidDataException("Azure DevOps returned a project without an ID or name.");
+                }
+
+                yield return (id, name);
+            }
+
+            continuationToken = page.ContinuationToken;
+            if (continuationToken is not null && !seen.Add(continuationToken))
+            {
+                throw new InvalidDataException("Azure DevOps repeated a project continuation token.");
+            }
+        } while (!string.IsNullOrWhiteSpace(continuationToken));
+    }
+
     /// <summary>
     /// Returns enabled repositories that have Code Security or Secret Protection turned on.
     /// Repositories without Advanced Security have no alerts and would fail the alerts API.
