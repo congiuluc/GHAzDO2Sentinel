@@ -7,6 +7,45 @@ using Ghas.Sentinel.Backfill;
 using Ghas.Sentinel.Core;
 using Microsoft.Extensions.Configuration;
 
+if (args.Any(arg => arg is "--help" or "-h"))
+{
+    Console.WriteLine("""
+        GHAS Sentinel Backfill - import active Azure DevOps Advanced Security alerts into Microsoft Sentinel.
+
+        Usage:
+          Ghas.Sentinel.Backfill.exe --help (or -h)
+          Ghas.Sentinel.Backfill.exe [--SETTING VALUE ...]
+
+        Scope:
+          Neither selector set   All eligible repositories in projects visible to the token.
+          AZDO_PROJECT_ID        All eligible repositories in the specified project (ID or name).
+          AZDO_REPOSITORY_ID     One eligible Git repository (ID); requires AZDO_PROJECT_ID.
+
+        Required Azure DevOps settings:
+          AZDO_ORG_URL           Organization URL: https://dev.azure.com/<organization>.
+          AZDO_ACCESS_TOKEN      PAT or Microsoft Entra access token.
+
+        Ingestion settings:
+          GHAS_INGESTION_MODE                  Http (default) or ServiceBus.
+          GHAS_WEBHOOK_URL                     Required in Http mode; HTTPS ReceiveGhasAlert endpoint.
+          GHAS_FUNCTION_KEY                    Required in Http mode; dedicated Function key.
+          SERVICEBUS_FULLY_QUALIFIED_NAMESPACE Required in ServiceBus mode; namespace hostname.
+          SERVICEBUS_QUEUE_NAME                Service Bus queue name (default: ghas).
+
+        Other settings:
+          AZDO_AUTH_SCHEME         Basic for a PAT (default) or Bearer for a Microsoft Entra access token.
+          AZDO_PROJECT_NAME       Optional project name for a single-project run.
+          GHAS_INCLUDE_LOCATIONS   Include alert locations (default: false).
+
+        Example: Ghas.Sentinel.Backfill.exe --AZDO_PROJECT_ID <project-id>
+
+        Configuration precedence (lowest to highest): appsettings.json,
+        appsettings.<DOTNET_ENVIRONMENT>.json, .NET user secrets, environment variables, command-line settings.
+        Supply credentials through user secrets or environment variables, not command-line arguments.
+        """);
+    return;
+}
+
 // Later sources override earlier ones: appsettings.json < appsettings.{env}.json < user secrets < env vars < --KEY value.
 var environmentName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Production";
 var configuration = new ConfigurationBuilder()
@@ -19,7 +58,8 @@ var configuration = new ConfigurationBuilder()
     .Build();
 
 var organizationUrl = RequiredSetting("AZDO_ORG_URL").TrimEnd('/');
-var projectId = RequiredSetting("AZDO_PROJECT_ID");
+var projectId = OptionalSetting("AZDO_PROJECT_ID");
+var repositoryId = OptionalSetting("AZDO_REPOSITORY_ID");
 var accessToken = RequiredSetting("AZDO_ACCESS_TOKEN");
 var ingestionMode = OptionalSetting("GHAS_INGESTION_MODE") ?? "Http";
 var queueName = OptionalSetting("SERVICEBUS_QUEUE_NAME") ?? "ghas";
@@ -68,7 +108,7 @@ await using var serviceBusClient = ingestionMode.Equals("ServiceBus", StringComp
 await using var sender = serviceBusClient?.CreateSender(queueName);
 
 var organization = GetOrganizationName(organizationUrl);
-var projectName = OptionalSetting("AZDO_PROJECT_NAME") ?? projectId;
+var projectName = OptionalSetting("AZDO_PROJECT_NAME");
 using var httpClient = new HttpClient();
 httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
     authScheme,
@@ -89,17 +129,17 @@ var reader = new AzureDevOpsReader(httpClient, organizationUrl, organization);
 var repositoryCount = 0;
 var alertCount = 0;
 
-foreach (var repositoryId in await reader.GetGhasRepositoriesAsync(projectId, cancellationToken))
+await foreach (var target in reader.GetTargetRepositoriesAsync(projectId, projectName, repositoryId, cancellationToken))
 {
     repositoryCount++;
-    await foreach (var alert in reader.GetActiveAlertsAsync(projectId, repositoryId, cancellationToken))
+    await foreach (var alert in reader.GetActiveAlertsAsync(target.ProjectId, target.RepositoryId, cancellationToken))
     {
         var envelope = InitialLoadEnvelopeFactory.Create(
             alert,
             organizationUrl,
-            projectId,
-            projectName,
-            repositoryId,
+            target.ProjectId,
+            target.ProjectName,
+            target.RepositoryId,
             includeLocations);
         using var envelopeDocument = JsonDocument.Parse(envelope);
         var eventId = envelopeDocument.RootElement.GetProperty("id").GetString()
@@ -127,8 +167,9 @@ foreach (var repositoryId in await reader.GetGhasRepositoriesAsync(projectId, ca
     }
 }
 
+var scope = projectId is null ? $"organization {organization}" : $"project {projectName ?? projectId}";
 Console.WriteLine(
-    $"Published {alertCount} active alerts from {repositoryCount} Advanced Security-enabled repositories in project {projectName}.");
+    $"Published {alertCount} active alerts from {repositoryCount} Advanced Security-enabled repositories in {scope}.");
 
 string? OptionalSetting(string name) =>
     configuration[name] is { Length: > 0 } value ? value : null;

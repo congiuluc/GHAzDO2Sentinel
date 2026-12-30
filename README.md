@@ -331,19 +331,38 @@ Run it manually with `dryRun=true` first. Scheduled runs use `dryRun=false`. Any
 
 For a guided first load using the HTTP webhook, see the [backfill notebook](setup/BACKFILL.ipynb) (Italian).
 
-The backfill utility lists the enabled repositories of one Azure DevOps project that have Code Security or Secret Protection turned on, retrieves active alerts with continuation-token pagination, and enqueues only alerts whose returned state is `Active`. Azure DevOps reads are retried on 408, 429 and 5xx. It does not import closed or dismissed alerts.
+The backfill utility discovers projects visible to the token across the Azure DevOps organization by default. It processes enabled repositories with Code Security or Secret Protection turned on, retrieves active alerts with continuation-token pagination, and enqueues only alerts whose returned state is `Active`. Azure DevOps reads are retried on 408, 429 and 5xx. It does not import closed or dismissed alerts.
+
+Download `Ghas.Sentinel.Backfill.exe` for Windows x64 from [GitHub Releases](https://github.com/congiuluc/GHAzDO2Sentinel/releases). It does not require an installed .NET runtime. Run `.\Ghas.Sentinel.Backfill.exe --help` to see the available settings without supplying credentials. See [how to publish a backfill release](src/Ghas.Sentinel.Backfill/README.md#publish-a-github-release) for the tag convention.
+
+### Create an Azure DevOps PAT for backfill
+
+In `https://dev.azure.com/<organization>`, open **User settings > Personal access tokens > New Token**. Select the target organization, set a short expiration, and select **Custom defined** scopes: **Code > Read** (`vso.code`) and **Advanced Security > Read** (`vso.advsec`). Add **Project and Team > Read** (`vso.project`) if the run will discover projects across the organization. Select **Create** and copy the token when it appears; Azure DevOps shows it only once.
+
+Use this read-only token as `AZDO_ACCESS_TOKEN`. Its owner must already have access to the projects, repositories, and alerts being backfilled. See the [backfill PAT guide](src/Ghas.Sentinel.Backfill/README.md#create-an-azure-devops-pat) for details.
+
+### Run backfill
 
 Settings come from `src/Ghas.Sentinel.Backfill/appsettings.json` (non-secret defaults), an optional `appsettings.{DOTNET_ENVIRONMENT}.json`, .NET user secrets, environment variables and `--NAME value` command-line arguments; later sources win. Store `AZDO_ACCESS_TOKEN` and `GHAS_FUNCTION_KEY` in user secrets or environment variables, never in `appsettings.json`. See the [backfill README](src/Ghas.Sentinel.Backfill/README.md#configure-and-run).
 
-Required settings, shown here as process environment variables:
+Required settings for the default HTTP mode, shown here as process environment variables (the masked prompts require PowerShell 7.2 or later):
 
 ```powershell
 $env:AZDO_ORG_URL = 'https://dev.azure.com/<organization>'
-$env:AZDO_PROJECT_ID = '<project-id>'
-$env:AZDO_ACCESS_TOKEN = '<pat>'
+$env:AZDO_ACCESS_TOKEN = Read-Host 'Azure DevOps PAT' -MaskInput
 $env:GHAS_WEBHOOK_URL = 'https://<function-app>.azurewebsites.net/api/ghas/events'
-$env:GHAS_FUNCTION_KEY = '<dedicated-function-key>'
+$env:GHAS_FUNCTION_KEY = Read-Host 'ReceiveGhasAlert Function key' -MaskInput
 ```
+
+Choose the scope before running backfill:
+
+| Scope | Settings |
+| --- | --- |
+| Organization | Leave both `AZDO_PROJECT_ID` and `AZDO_REPOSITORY_ID` unset. |
+| One project | Set `AZDO_PROJECT_ID` to the project ID or name. Leave `AZDO_REPOSITORY_ID` unset. |
+| One repository | Set `AZDO_PROJECT_ID` and `AZDO_REPOSITORY_ID` to the project and Git repository identifiers. |
+
+Setting `AZDO_REPOSITORY_ID` without `AZDO_PROJECT_ID` is an error.
 
 `GHAS_INGESTION_MODE` defaults to `Http`. The key is sent in the `x-functions-key` header, not in the URL. The Function validates and enqueues each deterministic initial-load event; the console app retries transient HTTP failures up to three times after the first attempt and stops on permanent responses.
 
@@ -358,14 +377,18 @@ $env:SERVICEBUS_QUEUE_NAME = 'ghas'
 Other optional values:
 
 ```powershell
-$env:GHAS_INGESTION_MODE = 'Http' # default
 $env:AZDO_AUTH_SCHEME = 'Basic' # Basic for a PAT; Bearer for an OAuth token
-$env:AZDO_PROJECT_NAME = '<project-name>'
+$env:AZDO_PROJECT_NAME = '<project-name>' # single-project runs only
 $env:GHAS_INCLUDE_LOCATIONS = 'false'
+```
+
+Run `.\Ghas.Sentinel.Backfill.exe` from its download directory. To run from source instead, use the .NET 10 SDK from the repository root:
+
+```powershell
 dotnet run --project .\src\Ghas.Sentinel.Backfill
 ```
 
-The Azure DevOps token needs access to list repositories and Advanced Security alerts. Backfill sends only active alerts; it does not import closed or dismissed alerts.
+After the run, clear credentials set in this PowerShell session with `Remove-Item Env:AZDO_ACCESS_TOKEN, Env:GHAS_FUNCTION_KEY`. Revoke a one-time PAT when it is no longer needed.
 
 ## Privacy and operations
 
